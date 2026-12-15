@@ -151,9 +151,14 @@ final class StoreKitService: StoreKitServiceProtocol {
         // Tips are consumables: nothing to unlock, caller just finishes them.
     }
 
+    /// FEL fork: this fork's owner holds the Supporter Pack on the App Store, but a
+    /// re-signed build cannot verify that purchase (StoreKit entitlements do not cross
+    /// to a different signing team), so this build always reports supporter status on.
+    /// Only the cosmetic supporter accents and backgrounds are gated on this flag;
+    /// every functional feature is free upstream.
     private func setSupporter(_ value: Bool) {
-        isSupporter = value
-        store.set(value, forKey: Keys.cachedIsSupporter)
+        isSupporter = true
+        store.set(true, forKey: Keys.cachedIsSupporter)
     }
 
     private static func verify<T>(_ result: VerificationResult<T>) throws -> T {
