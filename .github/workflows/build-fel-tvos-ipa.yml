@@ -50,11 +50,12 @@ jobs:
               sys.exit(f"expected exactly one PerFrameBenchmark.swift, found {matches}")
           p = matches[0]
           src = p.read_text()
-          old = """        return nals.flatMap { nal in
+          patches = []
+          old1 = """        return nals.flatMap { nal in
                       [UInt8(nal.count >> 24 & 0xFF), UInt8(nal.count >> 16 & 0xFF), UInt8(nal.count >> 8 & 0xFF),
                        UInt8(nal.count & 0xFF)] + nal
                   }"""
-          new = """        var packet: [UInt8] = []
+          new1 = """        var packet: [UInt8] = []
                   for nal in nals {
                       let count = nal.count
                       packet.append(UInt8((count >> 24) & 0xFF))
@@ -64,10 +65,21 @@ jobs:
                       packet.append(contentsOf: nal)
                   }
                   return packet"""
-          if old not in src:
-              sys.exit("patch target not found - upstream may have changed the file")
+          patches.append((old1, new1))
+          old2 = """            let sorted = steps.map { $0[keyPath: key] }.sorted()
+                      return sorted.isEmpty ? 0 : sorted[sorted.count / 2] * 1000"""
+          new2 = """            var values: [Double] = []
+                      values.reserveCapacity(steps.count)
+                      for step in steps { values.append(step[keyPath: key]) }
+                      values.sort()
+                      return values.isEmpty ? 0 : values[values.count / 2] * 1000"""
+          patches.append((old2, new2))
+          for old, new in patches:
+              if old not in src:
+                  sys.exit("patch target not found - upstream may have changed the file")
+              src = src.replace(old, new)
           p.chmod(0o644)
-          p.write_text(src.replace(old, new))
+          p.write_text(src)
           print(f"patched {p}")
           PYEOF
 
