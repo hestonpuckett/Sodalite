@@ -179,6 +179,12 @@ final class CloudSyncService: CloudSyncServiceProtocol {
     /// does not have. It is also where the question arises, since a Mac app can be signed locally
     /// with no entitlements at all, while an iOS or tvOS build that reaches a device or a simulator
     /// was signed with them.
+    ///
+    /// FEL fork: this fork is only ever re-signed with a third-party certificate that
+    /// cannot hold the author's iCloud container, so the assumption above does not hold
+    /// for it. The non-macOS branch therefore reports not entitled — the sync engine
+    /// never starts and the app runs with iCloud sync off, instead of trapping inside
+    /// `CKContainer` on launch.
     private static let isEntitledForCloudKit: Bool = {
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
@@ -188,7 +194,7 @@ final class CloudSyncService: CloudSyncServiceProtocol {
         else { return false }
         return containers.contains(containerID)
         #else
-        return true
+        return false
         #endif
     }()
 
