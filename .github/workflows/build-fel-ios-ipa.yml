@@ -66,6 +66,7 @@ jobs:
                   return packet"""
           if old not in src:
               sys.exit("patch target not found - upstream may have changed the file")
+          p.chmod(0o644)
           p.write_text(src.replace(old, new))
           print(f"patched {p}")
           PYEOF
