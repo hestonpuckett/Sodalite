@@ -38,6 +38,7 @@ jobs:
         run: |
           xcodebuild -resolvePackageDependencies \
             -project Sodalite.xcodeproj \
+            -scheme Sodalite-tvOS \
             -derivedDataPath "$PWD/build"
 
       - name: Patch AetherEngine type-check timeout (PerFrameBenchmark)
