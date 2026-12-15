@@ -34,6 +34,41 @@ jobs:
       - name: Regenerate project (writes package traits into the project)
         run: ./Scripts/generate-project.sh
 
+      - name: Resolve packages (materialize dependency checkouts)
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Sodalite.xcodeproj \
+            -derivedDataPath "$PWD/build"
+
+      - name: Patch AetherEngine type-check timeout (PerFrameBenchmark)
+        run: |
+          python3 << 'PYEOF'
+          import pathlib, sys
+          matches = list(pathlib.Path("build/SourcePackages/checkouts").rglob("PerFrameBenchmark.swift"))
+          if len(matches) != 1:
+              sys.exit(f"expected exactly one PerFrameBenchmark.swift, found {matches}")
+          p = matches[0]
+          src = p.read_text()
+          old = """        return nals.flatMap { nal in
+                      [UInt8(nal.count >> 24 & 0xFF), UInt8(nal.count >> 16 & 0xFF), UInt8(nal.count >> 8 & 0xFF),
+                       UInt8(nal.count & 0xFF)] + nal
+                  }"""
+          new = """        var packet: [UInt8] = []
+                  for nal in nals {
+                      let count = nal.count
+                      packet.append(UInt8((count >> 24) & 0xFF))
+                      packet.append(UInt8((count >> 16) & 0xFF))
+                      packet.append(UInt8((count >> 8) & 0xFF))
+                      packet.append(UInt8(count & 0xFF))
+                      packet.append(contentsOf: nal)
+                  }
+                  return packet"""
+          if old not in src:
+              sys.exit("patch target not found - upstream may have changed the file")
+          p.write_text(src.replace(old, new))
+          print(f"patched {p}")
+          PYEOF
+
       - name: Build tvOS app (unsigned)
         run: |
           xcodebuild \
