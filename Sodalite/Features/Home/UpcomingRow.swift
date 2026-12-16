@@ -33,11 +33,9 @@ struct UpcomingRow: View {
                           vertical: metrics.rowVerticalPadding) {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     ForEach(items, id: \.originKey) { item in
-                        FocusableCard(onFocusChange: { gained in
+                        FocusableCard(action: { onItemSelected(item) }, onFocusChange: { gained in
                             if gained { onItemFocused?(item) }
-                        }) {
-                            onItemSelected(item)
-                        } content: { isFocused in
+                        }) { isFocused in
                             UpcomingCard(
                                 item: item,
                                 imageURL: imageURLProvider(item),

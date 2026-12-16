@@ -114,11 +114,9 @@ struct TraktHomeRow: View {
                     ForEach(row.entries) { entry in
                         switch entry {
                         case .owned(let item):
-                            FocusableCard(opensMenuOnHold: true, onFocusChange: { gained in
+                            FocusableCard(opensMenuOnHold: true, action: { onItemSelected(item) }, onFocusChange: { gained in
                                 if gained { onItemFocused?(item) }
-                            }) {
-                                onItemSelected(item)
-                            } content: { isFocused in
+                            }) { isFocused in
                                 MediaCard(item: item, imageURL: imageURLProvider(item), style: .poster,
                                           isFocused: isFocused)
                             }

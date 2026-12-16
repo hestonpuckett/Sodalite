@@ -53,11 +53,9 @@ struct HorizontalMediaRow: View {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     // Per server: two servers can carry the same id, and a repeated identity draws a blank card.
                     ForEach(items, id: \.originKey) { item in
-                        FocusableCard(opensMenuOnHold: true, onFocusChange: { gained in
+                        FocusableCard(opensMenuOnHold: true, action: { onItemSelected?(item) }, onFocusChange: { gained in
                             if gained { onItemFocused?(item) }
-                        }) {
-                            onItemSelected?(item)
-                        } content: { isFocused in
+                        }) { isFocused in
                             MediaCard(
                                 item: item,
                                 imageURL: imageURLProvider(item),
