@@ -356,7 +356,11 @@ final class DependencyContainer {
                 return false
             },
             volumeScale: { [weak capturedSettings] in
-                Float(capturedSettings?.current.playback.themeSongVolume ?? 10) / 10
+                // Clamped at the read as well as in the store: a level outside 1...10 (an
+                // unreadable preference, a future writer) falls back to the full level 10,
+                // never to a fraction that silences the songs.
+                let level = capturedSettings?.current.playback.themeSongVolume ?? 10
+                return Float(min(10, max(1, level))) / 10
             }
         )
         themeSongPlayer.observe(engine: DependencyContainer.playerEngine)

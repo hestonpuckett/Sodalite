@@ -119,10 +119,18 @@ final class ThemeSongPlayer {
         evaluate()
     }
 
+    /// The Settings level changed: push it to the output on its own, without re-evaluating
+    /// claims. A full evaluation is the wrong tool for a level change — with no page holding
+    /// a claim (the usual case while Settings is up) it stops the output, and with one it
+    /// re-runs the claim logic, so the level would land as a side effect of a stop or a
+    /// restart instead of as a level change on the song that is playing.
+    func applyVolumeScale() {
+        output.setVolumeScale(volumeScale())
+    }
+
     /// Re-checks against the switch and the blockers, after the setting changed or playback ended.
     func evaluate() {
         evaluation?.cancel()
-        output.setVolumeScale(volumeScale())
         guard let top = entries.last, !isSilenced, isEnabled() else {
             output.stop()
             return
@@ -131,6 +139,7 @@ final class ThemeSongPlayer {
             output.stop()
             return
         }
+        output.setVolumeScale(volumeScale())
         if let cached = resolved[top.key] {
             apply(cached)
             return
@@ -160,6 +169,9 @@ final class ThemeSongPlayer {
             return
         }
         guard output.currentSongID != target.songID else { return }
+        // The level in force now, not the one the last evaluation happened to push: a song
+        // that starts after a Settings change starts at the level that change chose.
+        output.setVolumeScale(volumeScale())
         output.play(target)
     }
 

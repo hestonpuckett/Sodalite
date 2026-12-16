@@ -236,7 +236,7 @@ struct AppearanceSettingsView: View {
                         get: { playback.themeSongVolume },
                         set: {
                             playback.themeSongVolume = $0
-                            dependencies.themeSongPlayer.evaluate()
+                            dependencies.themeSongPlayer.applyVolumeScale()
                         }
                     ),
                     label: { "\($0)" }

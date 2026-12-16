@@ -49,7 +49,10 @@ final class AVThemeSongOutput: ThemeSongOutput {
     /// A song that is playing re-ramps to the new level; a stopped one just keeps it for the next.
     /// While a fade-out runs there is no current song, so nothing fights it back up.
     func setVolumeScale(_ scale: Float) {
-        let clamped = min(1, max(0, scale))
+        // A scale that reads as nothing — an unset or unreadable level upstream — means the
+        // full level the songs have always played at, never silence. Only a level the viewer
+        // actually picked may make a song quieter.
+        let clamped: Float = (scale > 0 && scale < 1) ? scale : 1
         guard clamped != volumeScale else { return }
         volumeScale = clamped
         guard currentSongID != nil else { return }
