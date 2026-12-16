@@ -51,6 +51,8 @@ settingGroups:
     CODE_SIGN_ENTITLEMENTS: SupportingFiles/Sodalite.entitlements
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 packages:
+  PuckFlixIntro:
+    path: Packages/PuckFlixIntro
   AetherEngine:
     url: https://github.com/superuser404notfound/AetherEngine
     revision: 1257b90d759f3bc3f0026f167b19db9eb6d5e201
@@ -94,6 +96,7 @@ targets:
     dependencies:
       - package: AetherEngine
       - package: SwiftAssRenderer
+      - package: PuckFlixIntro
       - target: SodaliteTopShelf
   Sodalite-iOS:
     type: application
@@ -124,6 +127,7 @@ targets:
     dependencies:
       - package: AetherEngine
       - package: SwiftAssRenderer
+      - package: PuckFlixIntro
   Sodalite-macOS:
     type: application
     platform: macOS
@@ -156,6 +160,7 @@ targets:
     dependencies:
       - package: AetherEngine
       - package: SwiftAssRenderer
+      - package: PuckFlixIntro
   SodaliteTopShelf:
     type: com.apple.product-type.tv-app-extension
     platform: tvOS

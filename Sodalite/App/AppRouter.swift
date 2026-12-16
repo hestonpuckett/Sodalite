@@ -158,10 +158,10 @@ struct AppRouter: View {
 
             // Now-Playing is surfaced in the Music tab + track tap (not a global bar, which covered detail action buttons); both bump the coordinator's presentation request, observed below.
 
-            // Splash overlays until restore finishes AND the minimum display time elapses, then cross-fades out (avoids a jarring snap on a <100ms restore).
+            // Splash overlays until restore finishes AND the minimum display time elapses, then zooms toward the viewer while fading out (avoids a jarring snap on a <100ms restore).
             if appState.isLoading {
                 SplashView()
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity, removal: .scale(scale: 1.4).combined(with: .opacity)))
             }
 
             // Masks the stale detail view (~1-2s) between deep-link player dismiss and the new fullScreenCover sliding in.
@@ -187,7 +187,7 @@ struct AppRouter: View {
             }
             #endif
         }
-        .animation(.easeOut(duration: 0.4), value: appState.isLoading)
+        .animation(.easeOut(duration: 0.55), value: appState.isLoading)
         .animation(.easeInOut(duration: 0.2), value: appState.isResolvingDeepLink)
         .animation(.easeInOut(duration: 0.2), value: appState.isLocalNetworkDenied)
         // Trakt follows the active profile; a connected one syncs right away (rate-limited inside).

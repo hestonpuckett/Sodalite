@@ -1,28 +1,24 @@
 import SwiftUI
+import PuckFlixIntro
 
-/// Brand splash shown while AppRouter restores the session. Logo fades + grows 80%→100% over appearDuration, holds, fades out; minimum on-screen time is SplashView.minimumDisplayDuration (1.2s, enforced in AppRouter) so it never blinks past on a fast restore. Supporters get the crowned Premium variant.
+/// Brand splash shown while AppRouter restores the session. Plays the PuckFlix intro
+/// (the PuckFlixIntro package draws it from vector artwork over 1.9s: the Play-P catches
+/// a highlight, slides left, and settles into the full wordmark) and holds the final
+/// frame until the restore finishes. On dismissal the splash zooms toward the viewer
+/// while fading out (the removal transition sits in AppRouter, driven by its isLoading
+/// animation). Minimum on-screen time is SplashView.minimumDisplayDuration (2.5s,
+/// enforced in AppRouter) so the intro always completes before the exit begins.
 struct SplashView: View {
 
-    @Environment(\.dependencies) private var dependencies
     @Environment(\.appState) private var appState
-
-    private let appearDuration: Double = 0.6
-
-    @State private var hasAppeared = false
 
     var body: some View {
         ZStack {
-            Color.black
-                .ignoresSafeArea()
+            PuckFlixIntroView(showsBackground: true)
 
-            VStack(spacing: 16) {
-                logo
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 280, height: 280)
-                    .scaleEffect(hasAppeared ? 1.0 : 0.8)
-                    .opacity(hasAppeared ? 1.0 : 0.0)
-
-                if appState.isCloudSyncProbing {
+            if appState.isCloudSyncProbing {
+                VStack {
+                    Spacer()
                     HStack(spacing: 8) {
                         ProgressView()
                             .tint(.white)
@@ -30,26 +26,11 @@ struct SplashView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(.bottom, 48)
                 }
             }
         }
-        .onAppear {
-            withAnimation(.easeOut(duration: appearDuration)) {
-                hasAppeared = true
-            }
-        }
     }
 
-    @ViewBuilder
-    private var logo: some View {
-        if dependencies.storeKitService.isSupporter {
-            Image("PremiumLogo_Hero")
-                .resizable()
-        } else {
-            Image("Logo")
-                .resizable()
-        }
-    }
-
-    static let minimumDisplayDuration: Double = 1.2
+    static let minimumDisplayDuration: Double = 2.5
 }
