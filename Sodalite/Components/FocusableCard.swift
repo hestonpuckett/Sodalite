@@ -8,6 +8,9 @@ struct FocusableCard<Content: View>: View {
     let action: () -> Void
     var highlightsOnPress = false
     var exposesButtonSemantics = false
+    /// Fork edit #8: an optional focus observer for hosts that react to which card holds focus
+    /// (the tvOS focus hero). Nil everywhere else, so every existing card behaves as before.
+    var onFocusChange: ((Bool) -> Void)? = nil
     @ViewBuilder let content: (_ isFocused: Bool) -> Content
 
     @Environment(\.cardMenuWillOpen) private var cardMenuWillOpen
@@ -29,6 +32,7 @@ struct FocusableCard<Content: View>: View {
         content(isHighlighted)
             .focusableSurface()
             .focused($isFocused)
+            .onChange(of: isFocused) { _, newValue in onFocusChange?(newValue) }
             .stableTap(isFocused: isFocused, longPressOpensMenu: opensMenuOnHold, onHold: opensMenuOnHold ? cardMenuWillOpen : nil) { action() }
             .focusResponse(.card, isFocused: isHighlighted)
     }

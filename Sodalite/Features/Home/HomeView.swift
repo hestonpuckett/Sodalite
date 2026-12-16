@@ -40,6 +40,11 @@ struct HomeView: View {
     /// The running poster prefetch; each row that lands replaces it instead of stacking another (BRW-203).
     @State private var prefetchTask: Task<Void, Never>?
 
+    /// Fork edit #8 (tvOS focus hero): the row card that most recently took focus. The backdrop
+    /// and info block in the body read it; both views debounce it themselves, and both render
+    /// nothing off tvOS.
+    @State private var browseFocusItem: JellyfinItem?
+
     /// The card whose show a menu asked to wipe; the alert below confirms before anything is sent.
     @State private var historyRemovalItem: JellyfinItem?
     /// Set when the server refused the removal: the viewer confirmed a destructive step, so a silent
@@ -114,6 +119,10 @@ struct HomeView: View {
                         .tint(spinnerTint)
                 }
             }
+            // Fork edit #8 (tvOS focus hero): the focused row card's backdrop behind the whole
+            // page, attached BEFORE the rail padding below so the art reaches back under the
+            // rail like the banner's does. Both hero views render nothing off tvOS.
+            .background { FocusHeroBackdrop(item: browseFocusItem) }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
             // art reaches back under it (SidebarShell.fullBleedTabs). Starting at the screen edge
             // puts the page inside tvOS's 80 pt overscan margin, and the NavigationStack hands that
@@ -122,6 +131,15 @@ struct HomeView: View {
             // and as scroll content margins, it changed nothing).
             .padding(.leading, shellLeadingSlot)
             .ignoresSafeArea(.container, edges: shellLeadingSlot > 0 ? .leading : [])
+            // Fork edit #8: the hero's info block at the top leading corner. It shows only while
+            // focus is in the rows (focusedRowIndex set); while the banner or the shell holds
+            // focus it fades out and the banner's own text stands alone.
+            .overlay(alignment: .topLeading) {
+                FocusHeroInfo(item: browseFocusItem, isActive: focusedRowIndex != nil)
+                    .padding(.leading, shellLeadingSlot + 48)
+                    .padding(.top, 56)
+                    .frame(maxWidth: 900, alignment: .leading)
+            }
             // The cards' Play (menu and remote button) takes the same autoplay route as the hero's.
             // Below the covers, so a detail page's own rows do not ask this host for a second one.
             .environment(\.playMediaItem, PlayMediaItemAction { item, fromBeginning in
@@ -509,7 +527,8 @@ struct HomeView: View {
                                 selectedItem = series
                             },
                             itemLabel: { vm.serverLabel(forItem: $0, in: row) },
-                            verbatimTitle: vm.customTitle(forRow: row.id)
+                            verbatimTitle: vm.customTitle(forRow: row.id),
+                            onItemFocused: { browseFocusItem = $0 }
                         )
                         .focused($focusedRowIndex, equals: idx)
 
@@ -554,7 +573,8 @@ struct HomeView: View {
                             cardStyle: rowStyle,
                             showsSeriesArtwork: cwImage != .still,
                             itemLabel: { vm.serverLabel(forItem: $0, in: row) },
-                            onShowAll: showAllFilter(for: row).map { filter in { selectedFilter = filter } }
+                            onShowAll: showAllFilter(for: row).map { filter in { selectedFilter = filter } },
+                            onItemFocused: { browseFocusItem = $0 }
                         )
                         .environment(\.dropSeries, row.type == .continueWatching || row.type == .nextUp
                             ? DropSeriesAction { item in
@@ -611,7 +631,8 @@ struct HomeView: View {
                                 : row,
                             imageURLProvider: { vm.imageURL(for: $0, rowType: row.type) },
                             onItemSelected: { selectedItem = $0 },
-                            onCatalogSelected: { selectedCatalogMedia = $0 }
+                            onCatalogSelected: { selectedCatalogMedia = $0 },
+                            onItemFocused: { browseFocusItem = $0 }
                         )
                         .focused($focusedRowIndex, equals: idx)
 

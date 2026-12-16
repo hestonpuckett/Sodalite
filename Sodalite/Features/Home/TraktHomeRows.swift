@@ -81,6 +81,9 @@ struct TraktHomeRow: View {
     let imageURLProvider: (JellyfinItem) -> URL?
     let onItemSelected: (JellyfinItem) -> Void
     let onCatalogSelected: (SeerrMedia) -> Void
+    /// Fork edit #8: reports an owned card that takes focus, for the tvOS focus hero. Catalog
+    /// entries carry no Jellyfin item, so they never report.
+    var onItemFocused: ((JellyfinItem) -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -111,7 +114,9 @@ struct TraktHomeRow: View {
                     ForEach(row.entries) { entry in
                         switch entry {
                         case .owned(let item):
-                            FocusableCard(opensMenuOnHold: true) {
+                            FocusableCard(opensMenuOnHold: true, onFocusChange: { gained in
+                                if gained { onItemFocused?(item) }
+                            }) {
                                 onItemSelected(item)
                             } content: { isFocused in
                                 MediaCard(item: item, imageURL: imageURLProvider(item), style: .poster,

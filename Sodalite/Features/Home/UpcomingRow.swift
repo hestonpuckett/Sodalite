@@ -10,6 +10,8 @@ struct UpcomingRow: View {
     var itemLabel: ((JellyfinItem) -> String?)? = nil
     /// A heading the user typed, shown as is instead of the row type's title.
     var verbatimTitle: String? = nil
+    /// Fork edit #8: reports the card that takes focus, for the tvOS focus hero.
+    var onItemFocused: ((JellyfinItem) -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -31,7 +33,9 @@ struct UpcomingRow: View {
                           vertical: metrics.rowVerticalPadding) {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     ForEach(items, id: \.originKey) { item in
-                        FocusableCard {
+                        FocusableCard(onFocusChange: { gained in
+                            if gained { onItemFocused?(item) }
+                        }) {
                             onItemSelected(item)
                         } content: { isFocused in
                             UpcomingCard(

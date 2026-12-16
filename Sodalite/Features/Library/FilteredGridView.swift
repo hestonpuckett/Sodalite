@@ -183,6 +183,21 @@ struct FilteredGridView: View {
     @Environment(\.horizontalSizeClass) private var hSizeClass
     private var metrics: LayoutMetrics { LayoutMetrics.current(hSizeClass) }
 
+    /// Fork edit #8 (tvOS focus hero): the grid card that holds focus, read from whichever
+    /// focus state the active grid path keeps; the first item until focus first lands, so the
+    /// hero is never blank on open. The hero views debounce it themselves, so the transients
+    /// focus passes through cost nothing.
+    private var focusHeroItem: JellyfinItem? {
+        if usesSparseGrid {
+            if let slot = focusedSlot, let item = store.item(at: slot) { return item }
+            return store.item(at: 0)
+        }
+        if let key = focusedItemID, let item = items.first(where: { $0.originKey == key }) {
+            return item
+        }
+        return items.first
+    }
+
     var body: some View {
         Group {
             ScrollView {
@@ -316,6 +331,16 @@ struct FilteredGridView: View {
                         .frame(maxWidth: .infinity, minHeight: 400)
                     } else {
                         let style = cardStyle
+                        #if os(tvOS)
+                        // Fork edit #8: the focus hero's info block in a fixed-height slot
+                        // above the grid, so a focus change never moves the cards under it.
+                        FocusHeroInfo(item: focusHeroItem, isActive: true)
+                            .frame(height: 360, alignment: .topLeading)
+                            .padding(.horizontal, metrics.gridInset)
+                            .padding(.trailing, showsRail ? Self.railClearance : 0)
+                            .padding(.top, 16)
+                            .clipped()
+                        #endif
                         LazyVGrid(columns: [
                             GridItem(
                                 .adaptive(minimum: columnMinimum),
@@ -393,6 +418,9 @@ struct FilteredGridView: View {
                 if showsRail { rail }
             }
         }
+        // Fork edit #8: the focus hero's backdrop behind the whole grid (renders nothing off
+        // tvOS, and nothing until a card holds focus).
+        .background { FocusHeroBackdrop(item: focusHeroItem) }
         // On the grid only, so a detail page pushed from here does not inherit it.
         .environment(\.playMediaItem, PlayMediaItemAction { item, fromBeginning in
             selectedPlays = true

@@ -19,6 +19,9 @@ struct HorizontalMediaRow: View {
     var onShowAll: (() -> Void)? = nil
     /// Overrides the tier's row inset so the row can line up with a host screen that insets differently.
     var inset: CGFloat? = nil
+    /// Fork edit #8: reports the card that takes focus, for the tvOS focus hero. Nil (every
+    /// other host, detail pages included) leaves the row exactly as it was.
+    var onItemFocused: ((JellyfinItem) -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -50,7 +53,9 @@ struct HorizontalMediaRow: View {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     // Per server: two servers can carry the same id, and a repeated identity draws a blank card.
                     ForEach(items, id: \.originKey) { item in
-                        FocusableCard(opensMenuOnHold: true) {
+                        FocusableCard(opensMenuOnHold: true, onFocusChange: { gained in
+                            if gained { onItemFocused?(item) }
+                        }) {
                             onItemSelected?(item)
                         } content: { isFocused in
                             MediaCard(
