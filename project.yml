@@ -1,6 +1,6 @@
 name: Sodalite
 options:
-  bundleIdPrefix: de.superuser404
+  bundleIdPrefix: org.puckflix
   deploymentTarget:
     tvOS: "26.0"
     iOS: "26.0"
@@ -45,7 +45,8 @@ settingGroups:
     INFOPLIST_FILE: SupportingFiles/Info.plist
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
-    PRODUCT_BUNDLE_IDENTIFIER: de.superuser404.Sodalite
+    INFOPLIST_KEY_CFBundleDisplayName: PuckFlix
+    PRODUCT_BUNDLE_IDENTIFIER: org.puckflix.PuckFlix
     PRODUCT_NAME: Sodalite
     CODE_SIGN_ENTITLEMENTS: SupportingFiles/Sodalite.entitlements
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -165,7 +166,7 @@ targets:
         INFOPLIST_FILE: SupportingFiles/SodaliteTopShelf-Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_OUTPUT_FORMAT: binary
-        PRODUCT_BUNDLE_IDENTIFIER: de.superuser404.Sodalite.TopShelf
+        PRODUCT_BUNDLE_IDENTIFIER: org.puckflix.PuckFlix.TopShelf
         PRODUCT_NAME: SodaliteTopShelf
         CODE_SIGN_ENTITLEMENTS: SupportingFiles/SodaliteTopShelf.entitlements
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
