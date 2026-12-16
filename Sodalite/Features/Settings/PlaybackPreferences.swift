@@ -51,6 +51,7 @@ final class PlaybackPreferences {
         static let playerControls = "playback.playerControls"
         static let versionOrder = "playback.versionOrder"
         static let playThemeSongs = "playback.playThemeSongs"
+        static let themeSongVolume = "playback.themeSongVolume"
         static let playPrerolls = "playback.playPrerolls"
         static let showPlayerClock = "playback.showPlayerClock"
         static let musicNormalization = "playback.musicNormalization"
@@ -64,6 +65,10 @@ final class PlaybackPreferences {
     /// Countdown lengths offered in Settings. 0 is the countdown switched OFF, never a zero-second
     /// one: on the credits anchor that would be an instant jump, and `autoSkipOutro` already is one.
     static let nextEpisodeCountdownChoices: [Int] = [0, 5, 10, 15, 20, 30]
+
+    /// Theme song levels offered in Settings, in tenths of the output's peak: 1 is the quietest,
+    /// 10 is the level the songs have always played at.
+    static let themeSongVolumeChoices: [Int] = Array(1...10)
 
     /// Negative shifts subs earlier, positive later; finer steps near zero.
     static let subtitleDelayChoices: [Double] = [
@@ -323,6 +328,12 @@ final class PlaybackPreferences {
     /// Sodalite#219: detail pages play the server's theme song. Off by default, it is sound nobody asked for.
     var playThemeSongs: Bool {
         didSet { store.set(playThemeSongs, forKey: Keys.playThemeSongs) }
+    }
+
+    /// The level a detail page's theme song plays at, 1...10 in tenths of the output's peak.
+    /// Inert while `playThemeSongs` is off, and the Settings row only shows then either.
+    var themeSongVolume: Int {
+        didSet { store.set(themeSongVolume, forKey: Keys.themeSongVolume) }
     }
 
     /// Sodalite#244: plays the server's pre-rolls (Local Intros plugin) before a start from the beginning.
@@ -720,6 +731,7 @@ final class PlaybackPreferences {
         self.showNextEpisodeCard = store.object(forKey: Keys.showNextEpisodeCard) as? Bool ?? true
         self.askForRatingAfterMovie = store.object(forKey: Keys.askForRatingAfterMovie) as? Bool ?? true
         self.playThemeSongs = store.object(forKey: Keys.playThemeSongs) as? Bool ?? false
+        self.themeSongVolume = min(10, max(1, store.object(forKey: Keys.themeSongVolume) as? Int ?? 10))
         self.playPrerolls = store.object(forKey: Keys.playPrerolls) as? Bool ?? true
         self.showPlayerClock = store.object(forKey: Keys.showPlayerClock) as? Bool ?? true
         self.versionOrder = store.string(forKey: Keys.versionOrder).flatMap(VersionOrder.init(rawValue:)) ?? .quality

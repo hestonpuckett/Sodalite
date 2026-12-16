@@ -222,6 +222,26 @@ struct AppearanceSettingsView: View {
                         : String(localized: "settings.playback.off", defaultValue: "Off")
                 }
             )
+
+            // The level only exists while the songs do: with the switch off there is nothing to
+            // set. It is the section's last row, so its appearing never pushes a row of this
+            // section out from under the focus.
+            if playback.playThemeSongs {
+                ValuePickerRow(
+                    icon: "speaker.wave.2",
+                    title: "settings.playback.themeSongVolume",
+                    subtitle: "settings.playback.themeSongVolume.subtitle",
+                    options: PlaybackPreferences.themeSongVolumeChoices,
+                    selection: Binding(
+                        get: { playback.themeSongVolume },
+                        set: {
+                            playback.themeSongVolume = $0
+                            dependencies.themeSongPlayer.evaluate()
+                        }
+                    ),
+                    label: { "\($0)" }
+                )
+            }
         }
     }
 

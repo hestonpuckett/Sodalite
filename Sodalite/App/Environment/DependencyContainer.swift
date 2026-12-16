@@ -354,6 +354,9 @@ final class DependencyContainer {
                 if AVAudioSession.sharedInstance().isOtherAudioPlaying { return true }
                 #endif
                 return false
+            },
+            volumeScale: { [weak capturedSettings] in
+                Float(capturedSettings?.current.playback.themeSongVolume ?? 10) / 10
             }
         )
         themeSongPlayer.observe(engine: DependencyContainer.playerEngine)

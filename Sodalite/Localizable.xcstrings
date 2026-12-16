@@ -235593,6 +235593,28 @@
         }
       }
     },
+    "settings.playback.themeSongVolume" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Theme Music Volume"
+          }
+        }
+      }
+    },
+    "settings.playback.themeSongVolume.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How loud a detail page's theme song plays: 1 is the quietest, 10 is full volume."
+          }
+        }
+      }
+    },
     "settings.playback.title" : {
       "comment" : "Playback settings navigation label",
       "extractionState" : "manual",

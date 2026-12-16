@@ -17,6 +17,14 @@ protocol ThemeSongOutput: AnyObject {
     var currentSongID: String? { get }
     func play(_ target: ThemeSongTarget)
     func stop()
+    /// The level the song plays at, as a fraction of the output's peak. Pushed on every
+    /// evaluation, so a change in Settings also lands on a song that is already playing.
+    func setVolumeScale(_ scale: Float)
+}
+
+extension ThemeSongOutput {
+    /// Outputs with no level of their own (the test recorder) keep the level they have.
+    func setVolumeScale(_ scale: Float) {}
 }
 
 /// Sodalite#219: plays the theme song of the detail page on top, opt in per profile.
@@ -43,6 +51,7 @@ final class ThemeSongPlayer {
     private let output: ThemeSongOutput
     private let isEnabled: @MainActor () -> Bool
     private let isBlocked: @MainActor () -> Bool
+    private let volumeScale: @MainActor () -> Float
     private let releaseGrace: Duration
     private let resumeDelay: Duration
 
@@ -62,6 +71,7 @@ final class ThemeSongPlayer {
         output: ThemeSongOutput,
         isEnabled: @escaping @MainActor () -> Bool,
         isBlocked: @escaping @MainActor () -> Bool,
+        volumeScale: @escaping @MainActor () -> Float = { 1 },
         releaseGrace: Duration = .milliseconds(250),
         // The engine releases the shared audio session off-main once its playback stops; a song started
         // before that lands would be cut by it.
@@ -70,6 +80,7 @@ final class ThemeSongPlayer {
         self.output = output
         self.isEnabled = isEnabled
         self.isBlocked = isBlocked
+        self.volumeScale = volumeScale
         self.releaseGrace = releaseGrace
         self.resumeDelay = resumeDelay
     }
@@ -111,6 +122,7 @@ final class ThemeSongPlayer {
     /// Re-checks against the switch and the blockers, after the setting changed or playback ended.
     func evaluate() {
         evaluation?.cancel()
+        output.setVolumeScale(volumeScale())
         guard let top = entries.last, !isSilenced, isEnabled() else {
             output.stop()
             return

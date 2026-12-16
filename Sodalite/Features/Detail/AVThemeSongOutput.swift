@@ -14,6 +14,9 @@ final class AVThemeSongOutput: ThemeSongOutput {
     static let fadeOut: Duration = .milliseconds(600)
 
     private let player = AVPlayer()
+    /// The Settings level as a fraction of `peakVolume`: 1 is the level the songs have always
+    /// played at, each step down is a tenth off it.
+    private var volumeScale: Float = 1
     private(set) var currentSongID: String?
     private var fade: Task<Void, Never>?
     private var start: Task<Void, Never>?
@@ -43,6 +46,16 @@ final class AVThemeSongOutput: ThemeSongOutput {
         }
     }
 
+    /// A song that is playing re-ramps to the new level; a stopped one just keeps it for the next.
+    /// While a fade-out runs there is no current song, so nothing fights it back up.
+    func setVolumeScale(_ scale: Float) {
+        let clamped = min(1, max(0, scale))
+        guard clamped != volumeScale else { return }
+        volumeScale = clamped
+        guard currentSongID != nil else { return }
+        ramp(to: Self.peakVolume * volumeScale, over: .milliseconds(300))
+    }
+
     func stop() {
         start?.cancel()
         guard currentSongID != nil else { return }
@@ -67,7 +80,7 @@ final class AVThemeSongOutput: ThemeSongOutput {
             Task { @MainActor in LogTap.shared.note("[ThemeSong] stream failed for \(songID): \(reason)") }
         }
         player.play()
-        ramp(to: Self.peakVolume, over: Self.fadeIn)
+        ramp(to: Self.peakVolume * volumeScale, over: Self.fadeIn)
         LogTap.shared.note("[ThemeSong] playing \(target.songID)")
     }
 
