@@ -356,11 +356,17 @@ final class DependencyContainer {
                 return false
             },
             volumeScale: { [weak capturedSettings] in
-                // Clamped at the read as well as in the store: a level outside 1...10 (an
-                // unreadable preference, a future writer) falls back to the full level 10,
-                // never to a fraction that silences the songs.
+                // Perceptual steps, not tenths: −6 dB per step down from level 10 (level 9
+                // ≈ 0.50, 8 ≈ 0.25, 5 ≈ 0.032, 1 ≈ 0.002). A linear tenth-off ladder left
+                // level 1 clearly audible and bunched the usable range at the top, where
+                // the steps were indistinguishable; equal decibel steps are what an ear
+                // hears as equal steps. Level 10 stays exactly 1 — the loudness the songs
+                // have always played at. Clamped at the read as well as in the store: a
+                // level outside 1...10 (an unreadable preference, a future writer) falls
+                // back to the full level 10, never to a fraction that silences the songs.
                 let level = capturedSettings?.current.playback.themeSongVolume ?? 10
-                return Float(min(10, max(1, level))) / 10
+                let clamped = min(10, max(1, level))
+                return Float(pow(10.0, Double(clamped - 10) * 6.0 / 20.0))
             }
         )
         themeSongPlayer.observe(engine: DependencyContainer.playerEngine)

@@ -15,7 +15,8 @@ final class AVThemeSongOutput: ThemeSongOutput {
 
     private let player = AVPlayer()
     /// The Settings level as a fraction of `peakVolume`: 1 is the level the songs have always
-    /// played at, each step down is a tenth off it.
+    /// played at; below it the steps are perceptual, −6 dB each (mapped where the level is
+    /// read, in DependencyContainer), so level 1 is nearly silent.
     private var volumeScale: Float = 1
     private(set) var currentSongID: String?
     private var fade: Task<Void, Never>?
