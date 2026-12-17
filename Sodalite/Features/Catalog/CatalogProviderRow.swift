@@ -10,6 +10,9 @@ struct CatalogProviderRow: View {
     let onSelect: (CatalogProvider) -> Void
     /// Per-provider sample backdrop resolver (local Jellyfin for home, Jellyseerr discover for catalog); nil falls back to the dark logo-only tile.
     var backdropFor: (CatalogProvider) -> URL? = { _ in nil }
+    /// Fork edit #8: reports a provider tile taking focus, so the host can stand the tile's
+    /// backdrop in the focus hero (Run 29). Nil for every other host.
+    var onProviderFocused: ((CatalogProvider) -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -30,7 +33,8 @@ struct CatalogProviderRow: View {
                     ForEach(providers) { provider in
                         ProviderTile(
                             provider: provider,
-                            backdropURL: backdropFor(provider)
+                            backdropURL: backdropFor(provider),
+                            onFocused: onProviderFocused.map { report in { report(provider) } }
                         ) {
                             onSelect(provider)
                         }
@@ -45,6 +49,8 @@ struct CatalogProviderRow: View {
 private struct ProviderTile: View {
     let provider: CatalogProvider
     let backdropURL: URL?
+    /// Fork edit #8: called when this tile takes focus (see `CatalogProviderRow.onProviderFocused`).
+    var onFocused: (() -> Void)? = nil
     let action: () -> Void
 
     @Environment(\.dependencies) private var dependencies
@@ -62,7 +68,7 @@ private struct ProviderTile: View {
         // bottom-left name, and the logo needs the darker mid-tile gradient below to stay
         // readable on bright backdrops. The name only stands in when a provider has no logo.
         // FocusableCard not Button: tvOS layers an unsuppressable white halo on focused buttons (as GenreTile/SeerrMediaCard).
-        FocusableCard(action: action) { isFocused in
+        FocusableCard(action: action, onFocusChange: { gained in if gained { onFocused?() } }) { isFocused in
             ZStack {
                 if let backdropURL {
                     AsyncCachedImage(url: backdropURL) { image in

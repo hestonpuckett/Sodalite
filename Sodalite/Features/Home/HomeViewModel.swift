@@ -28,6 +28,10 @@ final class HomeViewModel {
     var libraryLayout = LibraryLayout(entries: [])
     /// Sample backdrop per provider TMDB id from a one-shot Studios query so each provider tile shows a real library hero; nil falls back to logo-only.
     var providerBackdrops: [Int: URL] = [:]
+    /// The same samples at full-bleed width, for the focus hero's backdrop when a provider
+    /// tile takes focus (fork edit #8, Run 29): the tile's `wideCard` fetch reads soft
+    /// stretched across a TV. Written wherever `providerBackdrops` is.
+    var providerHeroBackdrops: [Int: URL] = [:]
 
     /// Resolved-item count per provider id from the background precompute; the home view's empty-tile-hide filter reads it to drop zero-match providers without the user tapping each one.
     var providerItemCounts: [Int: Int] = [:]

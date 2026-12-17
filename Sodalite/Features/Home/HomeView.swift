@@ -45,6 +45,39 @@ struct HomeView: View {
     /// themselves, and both render nothing off tvOS.
     @State private var browseFocusItem: JellyfinItem?
 
+    /// Fork edit #8 (Run 29): the Trakt catalog entry that most recently took focus, for the
+    /// hero's catalog block and backdrop — a title the server does not have, presented from
+    /// Trakt's own metadata. Mutually exclusive with `browseFocusItem` and
+    /// `browseFocusArtwork`: every focus report sets one and clears the other two.
+    @State private var browseFocusCatalog: TraktListItem?
+
+    /// Fork edit #8 (Run 29): the landscape artwork of the browse tile that most recently
+    /// took focus (a genre, provider or library tile), for the backdrop alone — those
+    /// tiles have no title to describe, so no info block stands over their art.
+    @State private var browseFocusArtwork: URL?
+
+    /// A title card took focus: its hero stands, and the catalog/artwork heroes clear.
+    private func noteBrowseFocus(_ item: JellyfinItem) {
+        browseFocusItem = item
+        browseFocusCatalog = nil
+        browseFocusArtwork = nil
+    }
+
+    /// A Trakt catalog card took focus: its Trakt-metadata hero stands.
+    private func noteCatalogFocus(_ entry: TraktListItem) {
+        browseFocusItem = nil
+        browseFocusCatalog = entry
+        browseFocusArtwork = nil
+    }
+
+    /// A genre, provider or library tile took focus: its own artwork fills the backdrop
+    /// (nil when the tile carries none, which clears the backdrop as before).
+    private func noteTileFocus(artworkURL: URL?) {
+        browseFocusItem = nil
+        browseFocusCatalog = nil
+        browseFocusArtwork = artworkURL
+    }
+
     /// Fork edit #8 rework (tvOS one-row band): true while focus sits in the Home rows, so the
     /// page wears its hero shape — the carousel faded out of the hero zone, the info block
     /// standing there instead, and only the focused row visible in the band below. Debounced
@@ -60,12 +93,12 @@ struct HomeView: View {
     /// until the focused row has been measured; `currentBandHeight` does the real work.
     private static var bandHeight: CGFloat { 580 }
 
-    /// What the band adds under the focused row: the 40 pt inter-row spacing plus a 95 pt
-    /// slice of the next row — its heading and a real share of its posters — at the band's
-    /// bottom edge, as the scroll hint (Heston's Run 26 note asked for the next row peeking
-    /// instead of dead space; his Run 27 note raised the peek from the original ~48 pt to
-    /// 95 pt, so the allowance is 40 + 95).
-    private static var bandPeekAllowance: CGFloat { 135 }
+    /// What the band adds under the focused row: the 40 pt inter-row spacing alone, so the
+    /// band fits the focused row exactly (Run 29 took the next row's peek back out at
+    /// Heston's ask — Runs 26–28 carried a slice of the next row at the band's foot as
+    /// the scroll hint, latterly 95 pt; the hint is now the down-chevron at the screen's
+    /// bottom edge, see `bandChevronVisible`).
+    private static var bandPeekAllowance: CGFloat { 40 }
 
     /// Fork edit #8: each band section's measured height, by section index, probed by the
     /// sections themselves (see `bandHeightProbe`). Lets the band size to the focused row
@@ -183,7 +216,11 @@ struct HomeView: View {
             // picture — the black frame in Heston's Run 26 test. Ignoring the safe area on
             // the backdrop alone lets the ambient art paint edge to edge while the rows
             // themselves keep their overscan-safe insets.
-            .background { FocusHeroBackdrop(item: browseFocusItem).ignoresSafeArea() }
+            .background {
+                FocusHeroBackdrop(item: browseFocusItem, catalog: browseFocusCatalog,
+                                  artworkURL: browseFocusArtwork)
+                    .ignoresSafeArea()
+            }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
             // art reaches back under it (SidebarShell.fullBleedTabs). Starting at the screen edge
             // puts the page inside tvOS's 80 pt overscan margin, and the NavigationStack hands that
@@ -604,7 +641,8 @@ struct HomeView: View {
                         // (proven on device in Run 26: the band took its hero shape
                         // while this block, then gated on its own pair of debounced
                         // states inside the carousel's ZStack, never painted).
-                        FocusHeroInfo(item: browseFocusItem, isActive: focusInRows)
+                        FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
+                                      isActive: focusInRows)
                             .padding(.leading, 48)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     }
@@ -678,41 +716,60 @@ struct HomeView: View {
                 }
                 .onChange(of: focusedRowIndex) { _, newValue in
                     // Fork edit #8: a non-title row (genres, streaming providers,
-                    // libraries) reports no Jellyfin item, so entering one clears the
-                    // hero — the backdrop crossfades back to the app's background and
-                    // the info block hides — instead of the previous title's hero
-                    // standing frozen behind the tiles (Heston's Run 26 photo 2). A
-                    // title row's first focused card reports its item again on the
-                    // way back, which restores that title's hero.
+                    // libraries) holds no Jellyfin item, so entering one drops the
+                    // title and catalog heroes instead of leaving the previous title's
+                    // hero standing frozen behind the tiles (Heston's Run 26 photo 2).
+                    // Since Run 29 the tiles themselves report their own artwork for
+                    // the backdrop, which this handler deliberately does not touch —
+                    // it fires alongside the tile's focus report, in either order,
+                    // and a tile carrying no artwork reports nil itself, which is
+                    // what clears the backdrop for it. A title row's first focused
+                    // card reports its item again on the way back, which restores
+                    // that title's hero.
                     guard let newValue else { return }
                     let sections = vm.orderedSections()
                     guard sections.indices.contains(newValue) else { return }
                     switch sections[newValue] {
                     case .tags, .discoverProviders, .libraries:
                         browseFocusItem = nil
+                        browseFocusCatalog = nil
                     default:
                         break
                     }
                 }
             }
         }
-        // The band (and the next row's peek at its foot) reaches the screen's bottom
-        // edge; only the bottom safe area is ignored, so the rows keep their
-        // overscan-safe side insets and the banner keeps its top geometry.
+        // The band reaches the screen's bottom edge; only the bottom safe area is
+        // ignored, so the rows keep their overscan-safe side insets and the banner
+        // keeps its top geometry.
         .ignoresSafeArea(.container, edges: .bottom)
+        // Fork edit #8 (Run 29): the down-chevron at the screen's bottom edge — the
+        // scroll hint that replaced the next-row peek. It stands while focus is in the
+        // rows and a row exists below the focused one; on the last row there is nothing
+        // to hint at and it goes. The detail pages' own fold marker, reused as-is.
+        .overlay(alignment: .bottom) {
+            ScrollHintChevron(isVisible: bandChevronVisible(vm: vm))
+                .padding(.bottom, 12)
+        }
+    }
+
+    /// Whether the band's down-chevron stands: focus in the rows, and not on the last
+    /// section. (tvOS only — the state it reads is only ever driven there.)
+    private func bandChevronVisible(vm: HomeViewModel) -> Bool {
+        guard focusInRows, let focused = focusedRowIndex else { return false }
+        return focused < vm.orderedSections().count - 1
     }
     #endif
 
     /// Fork edit #8 rework: a Home row's opacity in the tvOS band — while the band is in
-    /// its hero shape, the focused row is visible and the rest fade out around it, except
-    /// the row directly below the focused one: it stays visible so the sliver of it the
-    /// band's height leaves room for (see `currentBandHeight`) reads as the scroll hint
-    /// instead of dead space. `focusInRows` is only ever driven on tvOS, so off tvOS
-    /// (and before focus first lands) this is always 1 and every row shows, exactly as
-    /// it always has.
+    /// its hero shape, the focused row is visible and the rest fade out around it. (Runs
+    /// 26–28 also kept the row below visible, for the peek at the band's foot; Run 29
+    /// removed the peek for the chevron, so the row below fades with the rest.)
+    /// `focusInRows` is only ever driven on tvOS, so off tvOS (and before focus first
+    /// lands) this is always 1 and every row shows, exactly as it always has.
     private func bandRowOpacity(_ idx: Int) -> Double {
         guard focusInRows, let focused = focusedRowIndex else { return 1 }
-        return (idx == focused || idx == focused + 1) ? 1 : 0
+        return idx == focused ? 1 : 0
     }
 
     /// The Home sections (the unreachable-servers line, then every row), shared by the
@@ -745,7 +802,7 @@ struct HomeView: View {
                 },
                 itemLabel: { vm.serverLabel(forItem: $0, in: row) },
                 verbatimTitle: vm.customTitle(forRow: row.id),
-                onItemFocused: { browseFocusItem = $0 }
+                onItemFocused: { noteBrowseFocus($0) }
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
@@ -795,7 +852,7 @@ struct HomeView: View {
                 showsSeriesArtwork: cwImage != .still,
                 itemLabel: { vm.serverLabel(forItem: $0, in: row) },
                 onShowAll: showAllFilter(for: row).map { filter in { selectedFilter = filter } },
-                onItemFocused: { browseFocusItem = $0 }
+                onItemFocused: { noteBrowseFocus($0) }
             )
             .environment(\.dropSeries, row.type == .continueWatching || row.type == .nextUp
                 ? DropSeriesAction { item in
@@ -819,7 +876,8 @@ struct HomeView: View {
                 tags: tagRow.tags,
                 onTagSelected: { tagData in
                     selectedFilter = makeFilter(for: tagData, type: tagRow.type)
-                }
+                },
+                onTagFocused: { noteTileFocus(artworkURL: $0.heroBackdropURL ?? $0.backdropURL) }
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
@@ -843,6 +901,10 @@ struct HomeView: View {
                     },
                     backdropFor: { provider in
                         vm.providerBackdrops[provider.id]
+                    },
+                    onProviderFocused: { provider in
+                        noteTileFocus(artworkURL: vm.providerHeroBackdrops[provider.id]
+                            ?? vm.providerBackdrops[provider.id])
                     }
                 )
                 .focused($focusedRowIndex, equals: idx)
@@ -865,8 +927,8 @@ struct HomeView: View {
                 imageURLProvider: { vm.imageURL(for: $0, rowType: row.type) },
                 onItemSelected: { selectedItem = $0 },
                 onCatalogSelected: { selectedCatalogMedia = $0 },
-                onItemFocused: { browseFocusItem = $0 },
-                onNonItemFocused: { browseFocusItem = nil }
+                onItemFocused: { noteBrowseFocus($0) },
+                onCatalogFocused: { noteCatalogFocus($0) }
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
@@ -882,6 +944,10 @@ struct HomeView: View {
                 label: { vm.serverLabel(forLibrary: $0) },
                 onSelect: { library in
                     selectedFilter = makeLibraryFilter(for: library)
+                },
+                onLibraryFocused: { library in
+                    noteTileFocus(artworkURL: dependencies.jellyfinImageService
+                        .libraryArtworkURL(for: library, maxWidth: ImageWidth.fullBleed))
                 }
             )
             .focused($focusedRowIndex, equals: idx)

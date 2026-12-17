@@ -20,12 +20,15 @@ struct ArtworkTile<Fallback: View>: View {
     /// label in there is gone once the artwork loads, and library artwork usually carries the
     /// library's name, so two servers' "Movies" tiles looked identical.
     var serverBadge: String? = nil
+    /// Focus gains and losses, for hosts that react to a tile taking focus (the tvOS focus
+    /// hero, fork edit #8). Nil for every tile that predates it.
+    var onFocusChange: ((Bool) -> Void)? = nil
     let action: () -> Void
     @ViewBuilder let fallback: () -> Fallback
 
     var body: some View {
         // FocusableCard not Button: tvOS layers an unsuppressable white halo on focused buttons.
-        FocusableCard(action: action) { isFocused in
+        FocusableCard(action: action, onFocusChange: onFocusChange) { isFocused in
             ZStack(alignment: .bottomLeading) {
                 if let artworkURL {
                     AsyncCachedImage(url: artworkURL) { image in

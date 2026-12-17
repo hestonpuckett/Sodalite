@@ -27,8 +27,23 @@ import SwiftUI
 struct FocusHeroBackdrop: View {
     /// The item that currently holds focus (raw, undebounced). Nil clears the layer.
     let item: JellyfinItem?
+    /// A Trakt catalog entry that holds focus (Run 29): a title the server does not have,
+    /// whose art is Trakt's own fanart, with its poster as the field-only fallback — the
+    /// same two shapes a library item takes. Only read when `item` is nil.
+    var catalog: TraktListItem? = nil
+    /// Landscape artwork standing in for a focused browse tile that is not a title at all
+    /// (a genre, provider or library tile, Run 29): the tile's own art under the same
+    /// ambient treatment, sharp layer included. Only read when both are nil.
+    var artworkURL: URL? = nil
 
     @Environment(\.dependencies) private var dependencies
+
+    /// How far right the sharp layer sits (Run 29, Heston's measure: about ten inches on
+    /// his 75-inch TV, of the 1920 pt layout). The masked sharp view translates whole —
+    /// art and feather together, nothing further cropped — and the blurred field, which
+    /// is full-frame underneath either way, fills the wider calm the shift leaves on the
+    /// left for the info block.
+    private static var sharpShift: CGFloat { 290 }
 
     private struct Layer: Identifiable {
         let id = UUID()
@@ -55,13 +70,23 @@ struct FocusHeroBackdrop: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .allowsHitTesting(false)
-        .task(id: item?.originKey) { await settle() }
+        .task(id: settleKey) { await settle() }
         #else
         EmptyView()
         #endif
     }
 
     #if os(tvOS)
+    /// Which source the settle works on, in priority order: a library item, then a Trakt
+    /// catalog entry, then a browse tile's artwork. The hosts keep only one set at a time;
+    /// the order just keeps a transient overlap from painting the wrong hero.
+    private var settleKey: String {
+        if let item { return "item:\(item.originKey)" }
+        if let catalog { return "catalog:\(catalog.id)" }
+        if let artworkURL { return "art:\(artworkURL.absoluteString)" }
+        return "none"
+    }
+
     /// One backdrop, twice: the ambient field and, for a real backdrop, the sharp art
     /// feathered over its top right. Composited as one group so the crossfade fades the
     /// finished blend, never its two halves separately.
@@ -77,6 +102,10 @@ struct FocusHeroBackdrop: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .mask { sharpMask }
+                    // The Run 29 rebalance: the masked sharp view — art and feather as
+                    // one piece — sits `sharpShift` further right, so the subject stands
+                    // clear of the text and the calm field widens by the same amount.
+                    .offset(x: Self.sharpShift)
             }
         }
         .compositingGroup()
@@ -127,20 +156,33 @@ struct FocusHeroBackdrop: View {
     private func settle() async {
         try? await Task.sleep(for: .milliseconds(200))
         guard !Task.isCancelled else { return }
-        guard let item else {
-            withAnimation(.easeInOut(duration: 0.45)) { layers = [] }
-            return
-        }
-        let key = item.originKey
-        guard layers.last?.key != key else { return }
+        let key = settleKey
+        // Resolve the focused source's art: a real backdrop paints the sharp layer over
+        // the field; a poster alone is the field only, for a library item and a Trakt
+        // entry alike. No art from any source clears the layer to the app's background.
         let service = dependencies.jellyfinImageService
-        // backdropURL already walks episode -> parent series backdrop (ParentBackdrop tags).
-        let backdropURL = service.backdropURL(for: item, maxWidth: ImageWidth.fullBleed)
-        let posterURL = backdropURL == nil ? service.posterURL(for: item, maxWidth: 1280) : nil
-        guard let url = backdropURL ?? posterURL else {
+        let url: URL?
+        let hasSharp: Bool
+        if let item {
+            // backdropURL already walks episode -> parent series backdrop (ParentBackdrop tags).
+            let backdropURL = service.backdropURL(for: item, maxWidth: ImageWidth.fullBleed)
+            url = backdropURL ?? service.posterURL(for: item, maxWidth: 1280)
+            hasSharp = backdropURL != nil
+        } else if let catalog {
+            url = catalog.backdropURL ?? catalog.posterURL
+            hasSharp = catalog.backdropURL != nil
+        } else if let artworkURL {
+            url = artworkURL
+            hasSharp = true
+        } else {
+            url = nil
+            hasSharp = false
+        }
+        guard let url else {
             withAnimation(.easeInOut(duration: 0.45)) { layers = [] }
             return
         }
+        guard layers.last?.key != key else { return }
         if ImageCache.shared.image(for: url) == nil {
             // Retry the warm-up instead of trusting a single pass (Run 28). Every surface
             // that reliably shows art loads through AsyncCachedImage's multi-attempt
@@ -166,7 +208,7 @@ struct FocusHeroBackdrop: View {
         // A failed load keeps the previous layer rather than flashing to the bare background.
         guard let image = ImageCache.shared.image(for: url) else { return }
         withAnimation(.easeInOut(duration: 0.45)) {
-            layers.append(Layer(key: key, image: image, hasSharp: backdropURL != nil))
+            layers.append(Layer(key: key, image: image, hasSharp: hasSharp))
             if layers.count > 2 { layers.removeFirst(layers.count - 2) }
         }
     }
@@ -182,6 +224,11 @@ struct FocusHeroBackdrop: View {
 struct FocusHeroInfo: View {
     /// The item that currently holds focus (raw, undebounced).
     let item: JellyfinItem?
+    /// A Trakt catalog entry that holds focus (Run 29): rendered from Trakt's own logo,
+    /// facts and overview when there is no library item — the entry is not in the library,
+    /// so there is no Jellyfin record to read, and Trakt's `extended=full` payload already
+    /// carries everything the block shows. Only read when `item` is nil.
+    var catalog: TraktListItem? = nil
     /// False while focus sits outside the browse rows (Home's banner, the shell chrome);
     /// the block then renders nothing. The caller owns the exit debounce: Home passes its
     /// `focusInRows`, which already holds for 300 ms after focus leaves the rows — outlasting
@@ -194,26 +241,39 @@ struct FocusHeroInfo: View {
     @Environment(\.dependencies) private var dependencies
     @Environment(\.appState) private var appState
 
-    /// An overview fetched for the current item when its row payload carries none, and
-    /// the item it belongs to. A supplement only (Run 28): the block paints its logo,
-    /// facts and episode line straight from the item it is handed, immediately — the
-    /// Run 25–27 design gated the WHOLE block on a debounced settle state fed by a
-    /// `.task(id:)`, and on device the block never painted at all, under two different
-    /// gating arrangements in a row. Nothing async stands between the item and the
-    /// block any more; this fetch only joins the description when (and if) it lands.
-    @State private var fetchedOverview: String?
-    @State private var fetchedOverviewFor: String?
+    /// The current item's detail record, fetched when the row payload lacks something
+    /// the block shows, and the item it belongs to. A supplement only (Run 28): the block
+    /// paints its logo, facts and episode line straight from the item it is handed,
+    /// immediately — the Run 25–27 design gated the WHOLE block on a debounced settle
+    /// state fed by a `.task(id:)`, and on device the block never painted at all, under
+    /// two different gating arrangements in a row. Nothing async stands between the item
+    /// and the block any more; this fetch only joins what it carries when (and if) it
+    /// lands — since Run 29 that is the quality chips' stream and source facts as well
+    /// as a missing overview, because the row field set carries neither MediaStreams
+    /// nor MediaSources.
+    @State private var fetchedDetail: JellyfinItem?
+    @State private var fetchedDetailFor: String?
     /// The logo owner whose request already failed once, so the text title takes the slot
     /// instead of the request being retried on every redraw.
     @State private var logoFailedFor: String?
+    /// The same latch for a Trakt entry's logo.
+    @State private var catalogLogoFailedFor: String?
 
     /// The overview the block shows for `item`: the payload's own now that the row
-    /// field set carries it (Run 28), else the fetched one when it belongs to this
-    /// item.
+    /// field set carries it (Run 28), else the fetched detail's when it belongs to
+    /// this item.
     private func overviewText(for item: JellyfinItem) -> String? {
         if let overview = item.overview, !overview.isEmpty { return overview }
-        guard fetchedOverviewFor == item.originKey else { return nil }
-        return fetchedOverview
+        guard fetchedDetailFor == item.originKey else { return nil }
+        return fetchedDetail?.overview
+    }
+
+    /// The richest record available for `item`: its detail fetch when one has landed
+    /// for it, else the row payload itself. The quality chips read their stream and
+    /// source facts from here.
+    private func factsItem(for item: JellyfinItem) -> JellyfinItem {
+        guard fetchedDetailFor == item.originKey, let fetchedDetail else { return item }
+        return fetchedDetail
     }
 
     var body: some View {
@@ -222,34 +282,42 @@ struct FocusHeroInfo: View {
             if let item, isActive {
                 infoBlock(for: item)
                     .transition(.opacity)
+            } else if let catalog, isActive {
+                catalogBlock(for: catalog)
+                    .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.3), value: item?.originKey)
+        .animation(.easeInOut(duration: 0.3), value: catalog?.id)
         .animation(.easeInOut(duration: 0.3), value: isActive)
         .allowsHitTesting(false)
-        .task(id: item?.originKey) { await fetchOverviewIfNeeded() }
+        .task(id: item?.originKey) { await fetchDetailIfNeeded() }
         #else
         EmptyView()
         #endif
     }
 
     #if os(tvOS)
-    /// Backstop for an item whose payload carries no overview (a Trakt-owned row
-    /// item, or a surface still on a slim field set): fetch the detail record and
-    /// keep only its overview. The block is already up without it; a failure just
-    /// leaves the description out.
-    private func fetchOverviewIfNeeded() async {
-        fetchedOverview = nil
-        fetchedOverviewFor = nil
-        guard let target = item, target.overview?.isEmpty ?? true else { return }
+    /// Backstop for an item whose row payload lacks a fact the block shows: no overview
+    /// (a surface still on a slim field set), no MediaStreams (the DV chip's evidence),
+    /// or no MediaSources (the IMAX chip's). One fetch per settled item, the cost the
+    /// overview backstop already paid; the block is up without it, and a failure just
+    /// leaves the missing facts out.
+    private func fetchDetailIfNeeded() async {
+        fetchedDetail = nil
+        fetchedDetailFor = nil
+        guard let target = item,
+              (target.overview?.isEmpty ?? true)
+                || target.mediaStreams == nil || target.mediaSources == nil
+        else { return }
         try? await Task.sleep(for: .milliseconds(200))
         guard !Task.isCancelled else { return }
         let session = dependencies.sessionRegistry.session(for: target)
         guard let detail = try? await session.itemService.getItemDetail(
                 userID: session.userID, itemID: target.id),
               !Task.isCancelled, item?.originKey == target.originKey else { return }
-        fetchedOverview = detail.overview
-        fetchedOverviewFor = target.originKey
+        fetchedDetail = detail
+        fetchedDetailFor = target.originKey
     }
 
     private func infoBlock(for item: JellyfinItem) -> some View {
@@ -261,7 +329,8 @@ struct FocusHeroInfo: View {
                     .font(.title3)
                     .fontWeight(.semibold)
             }
-            ItemMetadataRow(item: item, extras: metaExtras(for: item))
+            ItemMetadataRow(item: item, extras: metaExtras(for: item),
+                            badges: qualityBadges(for: item))
             if let overview = overviewText(for: item), !overview.isEmpty,
                !policy.isHidden(item, surface: .text) {
                 Text(overview)
@@ -271,6 +340,40 @@ struct FocusHeroInfo: View {
                     .frame(maxWidth: 780, alignment: .leading)
             }
         }
+    }
+
+    /// The quality chips (Run 29, Heston's ask): 4K, DV and IMAX for a library title,
+    /// each shown only when the title's own data proves it — nothing is inferred from
+    /// the title, the year or a sibling copy. Resolution rides the row payload (Width
+    /// is in the field set) and is judged by the same `MediaBadgeResolver` the poster
+    /// corners and detail pages use, so the hero can never disagree with either; DV
+    /// needs the streams, which the badge store's enrichment or this block's own detail
+    /// fetch supplies; IMAX is Heston's file-naming convention — the marker sits in the
+    /// media source's name (or path), never in the stream data — so it reads the
+    /// sources the detail fetch brings. Library items only, by construction: a Trakt
+    /// entry never reaches this function, having no copy whose quality could be stated.
+    private func qualityBadges(for item: JellyfinItem) -> [AnyView] {
+        let facts = factsItem(for: item)
+        let badges = dependencies.posterBadgeStore.badges(for: facts)
+        var pills: [String] = []
+        if badges.resolution == .uhd { pills.append("4K") }
+        switch badges.dynamicRange {
+        case .dolbyVision: pills.append("DV")
+        case .dolbyVisionHDR10Plus: pills.append("DV HDR10+")
+        default: break
+        }
+        if Self.isIMAX(facts) { pills.append("IMAX") }
+        guard !pills.isEmpty else { return [] }
+        return [AnyView(FormatBadgeRow(pills: pills))]
+    }
+
+    /// IMAX as Heston's library names it: the marker is in the file name, which Jellyfin
+    /// reports as the media source's name (its path says the same, for folder copies).
+    private static func isIMAX(_ item: JellyfinItem) -> Bool {
+        item.mediaSources?.contains { source in
+            ((source.name ?? "") + " " + (source.path ?? ""))
+                .lowercased().contains("imax")
+        } ?? false
     }
 
     /// The S/E token rides at the end of the shared metadata row (its extras slot).
@@ -303,9 +406,11 @@ struct FocusHeroInfo: View {
 
     /// Logo when the item (or its series) has one and logos are enabled, the text title
     /// otherwise. The slot's height is fixed so a late logo cannot move the lines below it,
-    /// and the mark itself is capped — at most ~116 pt tall and ~45 % of the 1920 pt screen
-    /// wide, aspect preserved — so a wide mark (a Die Hard) can never sprawl across the hero
-    /// the way an uncapped one did over the library cards. Whether THIS item owns a logo is
+    /// and the mark itself is capped — at most 150 pt tall and ~55 % of the 1920 pt screen
+    /// wide, aspect preserved (Run 29 raised the Run 26 caps of 116 pt / ~45 % at Heston's
+    /// ask, the Run 29 backdrop shift being what bought the text side its room) — so a wide
+    /// mark (a Die Hard) can never sprawl across the hero the way an uncapped one did over
+    /// the library cards. Whether THIS item owns a logo is
     /// known from its snapshot (the row field set carries ImageTags), so a logo-less title
     /// paints its text at once; only an episode's series logo is genuinely unknown from the
     /// snapshot, and it resolves through the tagless logo URL the detail pages use, swapping
@@ -324,14 +429,14 @@ struct FocusHeroInfo: View {
                 AsyncCachedImage(
                     url: dependencies.jellyfinImageService.imageURL(
                         itemID: logoOwnerID, serverID: item.serverID,
-                        imageType: .logo, maxWidth: 1000, maxHeight: 400
+                        imageType: .logo, maxWidth: 1200, maxHeight: 500
                     ),
                     onLoadFailed: { if $0 { logoFailedFor = logoOwnerID } }
                 ) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 860, maxHeight: 116, alignment: .leading)
+                        .frame(maxWidth: 1056, maxHeight: 150, alignment: .leading)
                 } placeholder: {
                     Color.clear
                 }
@@ -343,7 +448,80 @@ struct FocusHeroInfo: View {
                     .minimumScaleFactor(0.7)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 116, maxHeight: 116, alignment: .bottomLeading)
+        .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 150, alignment: .bottomLeading)
+    }
+
+    // MARK: - Trakt catalog block (Run 29)
+
+    /// The catalog entry's block, in the library block's shape: logo or title, a facts
+    /// line, the overview. Everything reads off the entry itself — Trakt's payload, not
+    /// a fetch — so it paints with the same immediacy as the library block, and elements
+    /// the entry does not carry are simply left out. No quality chips: the entry is a
+    /// title Heston does not own, so there is no copy to describe.
+    private func catalogBlock(for entry: TraktListItem) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            catalogLogoOrTitle(for: entry)
+            if let line = catalogMetaLine(for: entry) {
+                Text(line)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+            }
+            if let overview = entry.overview, !overview.isEmpty {
+                Text(overview)
+                    .font(.body)
+                    .foregroundStyle(.primary.opacity(0.92))
+                    .lineLimit(3)
+                    .frame(maxWidth: 780, alignment: .leading)
+            }
+        }
+    }
+
+    /// The entry's Trakt logo under the library logo's caps and slot, the text title
+    /// when logos are off, the entry carries none, or its request failed once.
+    @ViewBuilder
+    private func catalogLogoOrTitle(for entry: TraktListItem) -> some View {
+        let showsLogo = dependencies.appearancePreferences.showContentLogos
+            && entry.logoURL != nil
+            && catalogLogoFailedFor != entry.id
+        ZStack(alignment: .bottomLeading) {
+            if showsLogo, let logoURL = entry.logoURL {
+                AsyncCachedImage(
+                    url: logoURL,
+                    onLoadFailed: { if $0 { catalogLogoFailedFor = entry.id } }
+                ) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 1056, maxHeight: 150, alignment: .leading)
+                } placeholder: {
+                    Color.clear
+                }
+            } else {
+                Text(entry.title ?? "")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 150, alignment: .bottomLeading)
+    }
+
+    /// Year · runtime · certification · ★ score, from the entry's own facts — the same
+    /// facts in the same order the library row shows, as one dotted line.
+    private func catalogMetaLine(for entry: TraktListItem) -> String? {
+        var parts: [String] = []
+        if let year = entry.year { parts.append(String(year)) }
+        if let minutes = entry.runtimeMinutes, minutes > 0 {
+            parts.append(minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m")
+        }
+        if let certification = entry.certification, !certification.isEmpty {
+            parts.append(certification)
+        }
+        if let rating = entry.rating, rating > 0 {
+            parts.append(String(format: "★ %.1f", rating))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
     #endif
 }

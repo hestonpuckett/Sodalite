@@ -8,15 +8,33 @@ nonisolated struct TraktListItem: Codable, Sendable, Hashable, Identifiable {
     let title: String?
     let year: Int?
     let posterURL: URL?
+    /// The hero facts for a title the server does not have (fork edit #8, Run 29): Trakt's own
+    /// fanart, logo and the `extended=full` text, decoded from the same list payload as the
+    /// poster. All optional and absent from snapshots cached before they were read, which
+    /// decode as nil and simply leave the hero on its poster fallback until the next refresh.
+    let backdropURL: URL?
+    let logoURL: URL?
+    let overview: String?
+    let runtimeMinutes: Int?
+    let rating: Double?
+    let certification: String?
 
     var id: String { "\(kind.rawValue)-\(TraktKey.keys(ids).first ?? title ?? "?")" }
 
-    init(kind: Kind, ids: TraktIDs, title: String?, year: Int?, posterURL: URL?) {
+    init(kind: Kind, ids: TraktIDs, title: String?, year: Int?, posterURL: URL?,
+         backdropURL: URL? = nil, logoURL: URL? = nil, overview: String? = nil,
+         runtimeMinutes: Int? = nil, rating: Double? = nil, certification: String? = nil) {
         self.kind = kind
         self.ids = ids
         self.title = title
         self.year = year
         self.posterURL = posterURL
+        self.backdropURL = backdropURL
+        self.logoURL = logoURL
+        self.overview = overview
+        self.runtimeMinutes = runtimeMinutes
+        self.rating = rating
+        self.certification = certification
     }
 
     init?(_ entry: TraktListEntry) {
@@ -26,12 +44,24 @@ nonisolated struct TraktListItem: Codable, Sendable, Hashable, Identifiable {
             self.title = movie.title
             self.year = movie.year
             self.posterURL = movie.images?.posterURL
+            self.backdropURL = movie.images?.backdropURL
+            self.logoURL = movie.images?.logoURL
+            self.overview = movie.overview
+            self.runtimeMinutes = movie.runtime
+            self.rating = movie.rating
+            self.certification = movie.certification
         } else if let show = entry.show {
             self.kind = .show
             self.ids = show.ids
             self.title = show.title
             self.year = show.year
             self.posterURL = show.images?.posterURL
+            self.backdropURL = show.images?.backdropURL
+            self.logoURL = show.images?.logoURL
+            self.overview = show.overview
+            self.runtimeMinutes = show.runtime
+            self.rating = show.rating
+            self.certification = show.certification
         } else {
             return nil
         }

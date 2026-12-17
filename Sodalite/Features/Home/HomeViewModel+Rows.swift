@@ -474,7 +474,14 @@ extension HomeViewModel {
                     imageService.backdropURL(for: item, maxWidth: ImageWidth.wideCard)
                         ?? imageService.posterURL(for: item, maxWidth: ImageWidth.wideCard)
                 }
-                return TagCardData(id: tag.id, name: tag.name, backdropURL: backdropURL)
+                // The hero's copy of the same artwork at full-bleed width (fork edit #8,
+                // Run 29): the tile fetch is sized for a 360 pt card.
+                let heroBackdropURL = pick.flatMap { item in
+                    imageService.backdropURL(for: item, maxWidth: ImageWidth.fullBleed)
+                        ?? imageService.posterURL(for: item, maxWidth: ImageWidth.fullBleed)
+                }
+                return TagCardData(id: tag.id, name: tag.name, backdropURL: backdropURL,
+                                   heroBackdropURL: heroBackdropURL)
             }
 
             return HomeTagRowData(type: type, tags: cardData)

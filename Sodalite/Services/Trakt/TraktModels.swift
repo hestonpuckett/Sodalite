@@ -29,13 +29,22 @@ nonisolated struct TraktIDs: Codable, Sendable, Hashable {
     var external: TraktIDs { TraktIDs(imdb: imdb, tmdb: tmdb, tvdb: tvdb) }
 }
 
-/// Only the poster is read. Trakt serves WebP without a scheme, and forbids hotlinking: every image
-/// has to go through a cache, which `AsyncCachedImage` is.
+/// Trakt serves WebP without a scheme, and forbids hotlinking: every image has to go through a
+/// cache, which `AsyncCachedImage` is. The fanart and logo ride the same `extended=full` payload
+/// the poster does (verified against Heston's own lists, 2026-12-16: fanart and overview on
+/// effectively every title, logos on all but a handful of shows); the focus hero reads them for
+/// titles the server does not have (fork edit #8, Run 29).
 nonisolated struct TraktImages: Codable, Sendable, Hashable {
     var poster: [String]?
+    var fanart: [String]?
+    var logo: [String]?
 
-    var posterURL: URL? {
-        guard let path = poster?.first, !path.isEmpty else { return nil }
+    var posterURL: URL? { Self.url(poster) }
+    var backdropURL: URL? { Self.url(fanart) }
+    var logoURL: URL? { Self.url(logo) }
+
+    private static func url(_ paths: [String]?) -> URL? {
+        guard let path = paths?.first, !path.isEmpty else { return nil }
         return URL(string: path.hasPrefix("http") ? path : "https://\(path)")
     }
 }
@@ -45,6 +54,12 @@ nonisolated struct TraktMovie: Codable, Sendable, Hashable {
     var year: Int?
     var ids: TraktIDs
     var images: TraktImages?
+    /// The rest of `extended=full`, carried for the focus hero's catalog block (fork edit #8):
+    /// a title the server does not have still gets its description and facts from Trakt itself.
+    var overview: String?
+    var runtime: Int?
+    var rating: Double?
+    var certification: String?
 }
 
 nonisolated struct TraktShow: Codable, Sendable, Hashable {
@@ -52,6 +67,10 @@ nonisolated struct TraktShow: Codable, Sendable, Hashable {
     var year: Int?
     var ids: TraktIDs
     var images: TraktImages?
+    var overview: String?
+    var runtime: Int?
+    var rating: Double?
+    var certification: String?
 }
 
 nonisolated struct TraktEpisode: Codable, Sendable, Hashable {

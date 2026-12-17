@@ -175,6 +175,10 @@ extension HomeViewModel {
                let url = imageService.backdropURL(for: sample, maxWidth: ImageWidth.wideCard)
                    ?? imageService.posterURL(for: sample, maxWidth: ImageWidth.wideCard) {
                 providerBackdrops[providerID] = url
+                // The hero's full-bleed copy of the same sample (fork edit #8, Run 29).
+                providerHeroBackdrops[providerID] =
+                    imageService.backdropURL(for: sample, maxWidth: ImageWidth.fullBleed)
+                    ?? imageService.posterURL(for: sample, maxWidth: ImageWidth.fullBleed)
             }
         }
 
@@ -382,6 +386,10 @@ extension HomeViewModel {
             if let url = imageService.backdropURL(for: item, maxWidth: ImageWidth.wideCard)
                 ?? imageService.posterURL(for: item, maxWidth: ImageWidth.wideCard) {
                 providerBackdrops[id] = url
+                // The hero's full-bleed copy of the same sample (fork edit #8, Run 29).
+                providerHeroBackdrops[id] =
+                    imageService.backdropURL(for: item, maxWidth: ImageWidth.fullBleed)
+                    ?? imageService.posterURL(for: item, maxWidth: ImageWidth.fullBleed)
             }
         }
     }

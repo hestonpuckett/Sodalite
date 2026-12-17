@@ -9,6 +9,9 @@ struct LibraryRow: View {
     /// A suffix for the tile name, the server's when two servers share a library name (Sodalite#85).
     var label: (JellyfinLibrary) -> String? = { _ in nil }
     let onSelect: (JellyfinLibrary) -> Void
+    /// Fork edit #8: reports a library tile taking focus, so the host can stand the library's
+    /// own artwork in the focus hero's backdrop (Run 29). Nil for every other host.
+    var onLibraryFocused: ((JellyfinLibrary) -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -29,7 +32,8 @@ struct LibraryRow: View {
             ) {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     ForEach(libraries, id: \.originKey) { library in
-                        LibraryTile(library: library, label: label(library)) {
+                        LibraryTile(library: library, label: label(library),
+                                    onFocused: onLibraryFocused.map { report in { report(library) } }) {
                             onSelect(library)
                         }
                     }
@@ -43,6 +47,8 @@ struct LibraryRow: View {
 private struct LibraryTile: View {
     let library: JellyfinLibrary
     let label: String?
+    /// Fork edit #8: called when this tile takes focus (see `LibraryRow.onLibraryFocused`).
+    var onFocused: (() -> Void)? = nil
     let action: () -> Void
 
     /// The server is in the corner badge, so the name stays the library's own.
@@ -70,6 +76,7 @@ private struct LibraryTile: View {
             artworkURL: dependencies.jellyfinImageService.libraryArtworkURL(for: library),
             size: size,
             serverBadge: label,
+            onFocusChange: { gained in if gained { onFocused?() } },
             action: action
         ) {
             ZStack {

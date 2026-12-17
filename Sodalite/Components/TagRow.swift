@@ -6,6 +6,9 @@ struct TagRow: View {
     var verbatimTitle: String? = nil
     let tags: [TagCardData]
     var onTagSelected: ((TagCardData) -> Void)?
+    /// Fork edit #8: reports a genre card taking focus, so the host can stand the card's own
+    /// artwork in the focus hero's backdrop (Run 29). Nil for every other host.
+    var onTagFocused: ((TagCardData) -> Void)?
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     private var metrics: LayoutMetrics { LayoutMetrics.current(hSizeClass) }
@@ -21,7 +24,7 @@ struct TagRow: View {
                           vertical: metrics.rowVerticalPadding) {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     ForEach(tags) { tag in
-                        GenreCard(data: tag) {
+                        GenreCard(data: tag, onFocused: onTagFocused.map { report in { report(tag) } }) {
                             onTagSelected?(tag)
                         }
                     }
@@ -36,10 +39,16 @@ struct TagCardData: Identifiable, Sendable {
     let id: String
     let name: String
     let backdropURL: URL?
+    /// The same artwork at full-bleed width, for the focus hero's backdrop (fork edit #8,
+    /// Run 29): the tile's `wideCard` fetch is 960 px, which reads soft stretched across
+    /// a TV. Nil when the tile has no artwork at all.
+    let heroBackdropURL: URL? = nil
 }
 
 struct GenreCard: View {
     let data: TagCardData
+    /// Fork edit #8: called when this card takes focus (see `TagRow.onTagFocused`).
+    var onFocused: (() -> Void)? = nil
     let action: () -> Void
 
     @Environment(\.dependencies) private var dependencies
@@ -51,6 +60,7 @@ struct GenreCard: View {
             artworkURL: data.backdropURL,
             size: LayoutMetrics.current(hSizeClass)
                 .tileSize(cardScale: dependencies.appearancePreferences.cardScale),
+            onFocusChange: { gained in if gained { onFocused?() } },
             action: action
         ) {
             ArtworkTileSurface()

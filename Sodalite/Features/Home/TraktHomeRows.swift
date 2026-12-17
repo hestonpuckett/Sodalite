@@ -88,6 +88,11 @@ struct TraktHomeRow: View {
     /// hero back to the plain background — a catalog entry is not a library title and must
     /// not leave the previous row's hero standing behind it.
     var onNonItemFocused: (() -> Void)? = nil
+    /// Fork edit #8 (Run 29): reports the focused catalog entry itself, so the host can stand
+    /// the entry's own Trakt metadata (fanart, logo, overview) in the focus hero — the titles
+    /// are not in the library, but they are not blank either. Takes precedence over
+    /// `onNonItemFocused` when set.
+    var onCatalogFocused: ((TraktListItem) -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -127,7 +132,10 @@ struct TraktHomeRow: View {
                             .mediaContextMenu(for: item) { onItemSelected($0) }
                         case .catalog(let traktItem, let media):
                             FocusableCard(action: { onCatalogSelected(media) }, onFocusChange: { gained in
-                                if gained { onNonItemFocused?() }
+                                if gained {
+                                    if let onCatalogFocused { onCatalogFocused(traktItem) }
+                                    else { onNonItemFocused?() }
+                                }
                             }) { isFocused in
                                 SeerrMediaCard(media: media, isFocused: isFocused, posterURL: traktItem.posterURL)
                             }
