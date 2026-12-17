@@ -468,7 +468,7 @@ extension HomeViewModel {
             }
             // Only surface genres that actually have movie/series content; the per-genre probe above
             // comes back empty for those, so drop them instead of rendering dead tiles.
-            let cardData: [TagCardData] = tags.compactMap { tag in
+            let cardData: [TagCardData] = tags.compactMap { tag -> TagCardData? in
                 guard let pick = picks[tag.id] else { return nil }
                 let backdropURL = pick.flatMap { item in
                     imageService.backdropURL(for: item, maxWidth: ImageWidth.wideCard)
