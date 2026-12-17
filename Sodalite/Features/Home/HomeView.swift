@@ -90,7 +90,7 @@ struct HomeView: View {
     /// The tvOS band's fallback height: tall enough for the tallest row at the standard
     /// card size (a poster row runs ~490 pt with its heading and captions), with air under
     /// shorter landscape rows. The hero zone takes whatever of the screen is left. Used
-    /// until the focused row has been measured; `currentBandHeight` does the real work.
+    /// until the focused row has been measured; `settledBandHeight` does the real work.
     private static var bandHeight: CGFloat { 580 }
 
     /// What the band adds under the focused row: the 40 pt inter-row spacing alone, so the
@@ -106,15 +106,49 @@ struct HomeView: View {
     /// height that leaves tall air under short rows and none under poster rows.
     @State private var bandRowHeights: [Int: CGFloat] = [:]
 
-    /// The band's height while focus is in the rows: the focused row's measured height
-    /// plus the peek allowance, clamped so an unusually tall or short row can never
-    /// squeeze the hero zone off the screen. Falls back to the fixed height until the
-    /// focused row has been measured.
-    private var currentBandHeight: CGFloat {
-        guard let focused = focusedRowIndex, let height = bandRowHeights[focused] else {
-            return Self.bandHeight
-        }
+    /// Fork edit #8 (Run 30): the row focus last actually held, as opposed to
+    /// `focusedRowIndex`, which passes through nil on every row-to-row hop. The band's
+    /// opacity, its chevron and its height chase this instead. Reading the raw focus
+    /// state, a hop flashed every row to full opacity for a beat — the opacity helper
+    /// returns 1 when no row is focused, and the band's scroll view is unclipped, so
+    /// the whole stack painted across the screen — and swung the band's height to the
+    /// incoming row's in the same transaction as the scroll that revealed it, two
+    /// eased motions over the same 0.35 s fighting over the row's on-screen position.
+    /// On the TV both read as the same fault: jitter while scrolling, posters washing
+    /// over the hero.
+    @State private var bandFocusIndex: Int?
+
+    /// The band height the layout actually wears. It moves only once focus has rested
+    /// on a row for the settle (see `scheduleBandHeightSettle`), never mid-scroll, so
+    /// a scroll between rows runs against a fixed frame — the band's and, through it,
+    /// the hero zone's — and the focused row lands where the scroll alone puts it.
+    /// Sits at the fallback height until the first settle.
+    @State private var settledBandHeight: CGFloat = HomeView.bandHeight
+    @State private var bandHeightSettleTask: Task<Void, Never>?
+
+    /// The band's height for a row: its measured height plus the peek allowance,
+    /// clamped so an unusually tall or short row can never squeeze the hero zone off
+    /// the screen. Falls back to the fixed height until the row has been measured.
+    private func bandHeightTarget(for idx: Int) -> CGFloat {
+        guard let height = bandRowHeights[idx] else { return Self.bandHeight }
         return min(max(height + Self.bandPeekAllowance, 360), 700)
+    }
+
+    /// Schedules the band height's move to a row's target once focus has rested on
+    /// that row for 300 ms — the same hold `focusInRows` keeps on the way out. A hop
+    /// to another row cancels the pending move, so while focus is travelling the
+    /// height stays exactly where it was; when the move does land, focus is standing
+    /// still with the row pinned to the band's top, so only the band's foot and the
+    /// hero zone above it glide.
+    private func scheduleBandHeightSettle(for idx: Int) {
+        bandHeightSettleTask?.cancel()
+        bandHeightSettleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            let target = bandHeightTarget(for: idx)
+            guard target != settledBandHeight else { return }
+            withAnimation(.easeInOut(duration: 0.35)) { settledBandHeight = target }
+        }
     }
 
     /// Collects the band sections' probed heights (see `bandRowHeights`).
@@ -645,8 +679,18 @@ struct HomeView: View {
                                       isActive: focusInRows)
                             .padding(.leading, 48)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            // Fork edit #8 (Run 30): with large cards on, the band
+                            // grows by the focused row's card growth and the hero
+                            // zone shrinks by the same amount, which drops the
+                            // centred block toward the band by half of it — and in
+                            // Heston's Run 29 test the posters still reached the
+                            // description. The block lifts by the whole growth
+                            // (see `heroInfoLift`), render-only, so nothing feeds
+                            // back into the band's measurement.
+                            .offset(y: -heroInfoLift(vm: vm))
+                            .animation(.easeInOut(duration: 0.3), value: heroInfoLift(vm: vm))
                     }
-                    .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
+                    .frame(height: focusInRows ? max(0, geo.size.height - settledBandHeight) : nil)
 
                     ScrollView(.vertical, showsIndicators: false) {
                         // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
@@ -657,8 +701,18 @@ struct HomeView: View {
                         .padding(.top, 12)
                         .padding(.bottom, 48)
                     }
-                    .frame(height: focusInRows ? currentBandHeight : nil)
-                    .onPreferenceChange(BandRowHeightKey.self) { bandRowHeights = $0 }
+                    .frame(height: focusInRows ? settledBandHeight : nil)
+                    .onPreferenceChange(BandRowHeightKey.self) { heights in
+                        bandRowHeights = heights
+                        // A measurement landing for the row focus is resting on —
+                        // its first probe, or a card-scale change made in Settings —
+                        // re-settles the band to the row's true height. Mid-hop the
+                        // raw focus state disagrees with the band's memory, which is
+                        // what keeps this from firing while scrolling.
+                        if let settled = bandFocusIndex, focusedRowIndex == settled {
+                            scheduleBandHeightSettle(for: settled)
+                        }
+                    }
                     .drivesShellBar()
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
@@ -699,9 +753,20 @@ struct HomeView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
-                // The band's height follows the focused row (see `currentBandHeight`);
-                // glide the resize instead of snapping the hero zone between rows.
-                .animation(.easeInOut(duration: 0.35), value: focusedRowIndex)
+                // No animation keyed on `focusedRowIndex` any more (Run 30): it used
+                // to glide the band height's follow-the-row resize, which put that
+                // resize in the same transaction as the scroll revealing the row —
+                // the jitter. The resize now glides from the settle, on its own
+                // clock, once focus is standing still (see `settledBandHeight`).
+                .onChange(of: focusedRowIndex) { _, newValue in
+                    // Fork edit #8 (Run 30): feed the band's focus memory and its
+                    // height settle. Only a row actually landed on counts — the nil
+                    // a hop passes through, and the nil of focus leaving for the
+                    // tab bar, both leave the band's shape untouched.
+                    guard let newValue else { return }
+                    bandFocusIndex = newValue
+                    scheduleBandHeightSettle(for: newValue)
+                }
                 .onChange(of: focusedRowIndex) { _, newValue in
                     focusInRowsTask?.cancel()
                     if newValue != nil {
@@ -750,14 +815,56 @@ struct HomeView: View {
         .overlay(alignment: .bottom) {
             ScrollHintChevron(isVisible: bandChevronVisible(vm: vm))
                 .padding(.bottom, 12)
+                // Fork edit #8 (Run 30): the 12 pt is measured from the screen's own
+                // bottom edge, not the container's. The overlay's frame stops at the
+                // container safe area, which left the chevron floating up over the
+                // band's lower content (Heston's Run 29 test). Ignoring that safe
+                // area on the chevron itself — the same move the backdrop makes to
+                // paint edge to edge — drops it into the margin below the band's
+                // posters, hard against the bottom edge.
+                .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 
     /// Whether the band's down-chevron stands: focus in the rows, and not on the last
-    /// section. (tvOS only — the state it reads is only ever driven there.)
+    /// section. Reads the band's focus memory rather than the raw focus state, so the
+    /// nil a row-to-row hop passes through never blinks it out mid-scroll. (tvOS
+    /// only — the state it reads is only ever driven there.)
     private func bandChevronVisible(vm: HomeViewModel) -> Bool {
-        guard focusInRows, let focused = focusedRowIndex else { return false }
+        guard focusInRows, let focused = bandFocusIndex else { return false }
         return focused < vm.orderedSections().count - 1
+    }
+
+    /// Fork edit #8 (Run 30): how far the hero info block lifts when large cards are
+    /// on — the focused row's card growth over its normal size, which is exactly the
+    /// amount the band grew (and so the amount the hero zone shrank) when the setting
+    /// scaled that row's cards: a poster row's cards grow 330 × 0.3 ≈ 99 pt, a
+    /// landscape row's or a browse tile row's 202 × 0.3 ≈ 61 pt, a square row's
+    /// 220 × 0.3 = 66 pt. The base heights are `LayoutMetrics`' own — the constants
+    /// the cards are drawn at before `cardScale` — and the band's measured height for
+    /// the row moves by the same figure, so the lift tracks the measurement rather
+    /// than a guessed constant. With the setting off the scale is 1 and the lift is
+    /// 0. The block is centred in the zone, so half the growth was coming out of the
+    /// clearance under the description; lifting by the whole growth restores that
+    /// clearance and banks the other half against the band's unclipped scroll.
+    private func heroInfoLift(vm: HomeViewModel) -> CGFloat {
+        let scale = dependencies.appearancePreferences.cardScale
+        guard scale > 1, let idx = bandFocusIndex ?? focusedRowIndex else { return 0 }
+        let sections = vm.orderedSections()
+        guard sections.indices.contains(idx) else { return 0 }
+        let cardBaseHeight: CGFloat
+        switch sections[idx] {
+        case .media(let row):
+            cardBaseHeight = LayoutMetrics.tv
+                .size(for: ArtworkShape.style(for: row.items, default: row.type.cardStyle)).height
+        case .trakt(_):
+            // Trakt rows draw poster cards (MediaCard in .poster, SeerrMediaCard).
+            cardBaseHeight = LayoutMetrics.tv.posterSize.height
+        case .tags(_), .discoverProviders, .libraries(_):
+            // The browse tiles draw at the landscape size, scaled whole.
+            cardBaseHeight = LayoutMetrics.tv.landscapeSize.height
+        }
+        return cardBaseHeight * (scale - 1)
     }
     #endif
 
@@ -767,8 +874,11 @@ struct HomeView: View {
     /// removed the peek for the chevron, so the row below fades with the rest.)
     /// `focusInRows` is only ever driven on tvOS, so off tvOS (and before focus first
     /// lands) this is always 1 and every row shows, exactly as it always has.
+    /// Run 30: the comparison reads the band's focus memory, not the raw focus state —
+    /// the raw state passes through nil on every hop, and the nil used to read as "no
+    /// row focused" and flash every row back to full opacity for a beat mid-scroll.
     private func bandRowOpacity(_ idx: Int) -> Double {
-        guard focusInRows, let focused = focusedRowIndex else { return 1 }
+        guard focusInRows, let focused = bandFocusIndex else { return 1 }
         return idx == focused ? 1 : 0
     }
 
