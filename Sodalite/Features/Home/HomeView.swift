@@ -54,10 +54,49 @@ struct HomeView: View {
     @State private var focusInRows = false
     @State private var focusInRowsTask: Task<Void, Never>?
 
-    /// The tvOS band's height: tall enough for the tallest row at the standard card size
-    /// (a poster row runs ~490 pt with its heading and captions), with air under shorter
-    /// landscape rows. The hero zone takes whatever of the screen is left.
+    /// The tvOS band's fallback height: tall enough for the tallest row at the standard
+    /// card size (a poster row runs ~490 pt with its heading and captions), with air under
+    /// shorter landscape rows. The hero zone takes whatever of the screen is left. Used
+    /// until the focused row has been measured; `currentBandHeight` does the real work.
     private static var bandHeight: CGFloat { 580 }
+
+    /// What the band adds under the focused row: the 40 pt inter-row spacing plus a ~48 pt
+    /// sliver of the next row — its heading and the tops of its posters — at the band's
+    /// bottom edge, as the scroll hint (Heston's Run 26 note: the band's dead space under
+    /// the focused row should show the next row peeking instead).
+    private static var bandPeekAllowance: CGFloat { 88 }
+
+    /// Fork edit #8: each band section's measured height, by section index, probed by the
+    /// sections themselves (see `bandHeightProbe`). Lets the band size to the focused row
+    /// plus the peek allowance whatever that row's card shape is, instead of one fixed
+    /// height that leaves tall air under short rows and none under poster rows.
+    @State private var bandRowHeights: [Int: CGFloat] = [:]
+
+    /// The band's height while focus is in the rows: the focused row's measured height
+    /// plus the peek allowance, clamped so an unusually tall or short row can never
+    /// squeeze the hero zone off the screen. Falls back to the fixed height until the
+    /// focused row has been measured.
+    private var currentBandHeight: CGFloat {
+        guard let focused = focusedRowIndex, let height = bandRowHeights[focused] else {
+            return Self.bandHeight
+        }
+        return min(max(height + Self.bandPeekAllowance, 360), 700)
+    }
+
+    /// Collects the band sections' probed heights (see `bandRowHeights`).
+    private struct BandRowHeightKey: PreferenceKey {
+        static var defaultValue: [Int: CGFloat] = [:]
+        static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+            value.merge(nextValue()) { _, new in new }
+        }
+    }
+
+    /// A clear probe sized to a band section, reporting the section's height upward.
+    private func bandHeightProbe(_ idx: Int) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: BandRowHeightKey.self, value: [idx: proxy.size.height])
+        }
+    }
 
     /// The card whose show a menu asked to wipe; the alert below confirms before anything is sent.
     @State private var historyRemovalItem: JellyfinItem?
@@ -136,7 +175,14 @@ struct HomeView: View {
             // Fork edit #8 (tvOS focus hero): the focused row card's backdrop behind the whole
             // page, attached BEFORE the rail padding below so the art reaches back under the
             // rail like the banner's does. Both hero views render nothing off tvOS.
-            .background { FocusHeroBackdrop(item: browseFocusItem) }
+            // The backdrop ignores the safe area itself: since the tvOS layout became a
+            // GeometryReader stack (which, unlike the scrolling page it replaced, respects
+            // the container safe area on every edge), a backdrop sized to this root would
+            // stop at the overscan margin and leave the window's black showing around the
+            // picture — the black frame in Heston's Run 26 test. Ignoring the safe area on
+            // the backdrop alone lets the ambient art paint edge to edge while the rows
+            // themselves keep their overscan-safe insets.
+            .background { FocusHeroBackdrop(item: browseFocusItem).ignoresSafeArea() }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
             // art reaches back under it (SidebarShell.fullBleedTabs). Starting at the screen edge
             // puts the page inside tvOS's 80 pt overscan margin, and the NavigationStack hands that
@@ -551,11 +597,17 @@ struct HomeView: View {
                         heroCarousel(vm: vm, isCovered: homeIsHidden || focusInRows)
                             .opacity(focusInRows ? 0 : 1)
                             .animation(.easeInOut(duration: 0.3), value: focusInRows)
-                        FocusHeroInfo(item: browseFocusItem, isActive: focusedRowIndex != nil)
+                        // The info block's frame is unconditional — it fills the hero
+                        // zone whenever the zone has its row-mode height — and its one
+                        // gate is `focusInRows`, the same state that shapes the band
+                        // (proven on device in Run 26: the band took its hero shape
+                        // while this block, then gated on its own pair of debounced
+                        // states inside the carousel's ZStack, never painted).
+                        FocusHeroInfo(item: browseFocusItem, isActive: focusInRows)
                             .padding(.leading, 48)
-                            .frame(maxWidth: .infinity, maxHeight: focusInRows ? .infinity : nil, alignment: .leading)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     }
-                    .frame(height: focusInRows ? max(0, geo.size.height - Self.bandHeight) : nil)
+                    .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
 
                     ScrollView(.vertical, showsIndicators: false) {
                         // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
@@ -566,7 +618,8 @@ struct HomeView: View {
                         .padding(.top, 12)
                         .padding(.bottom, 48)
                     }
-                    .frame(height: focusInRows ? Self.bandHeight : nil)
+                    .frame(height: focusInRows ? currentBandHeight : nil)
+                    .onPreferenceChange(BandRowHeightKey.self) { bandRowHeights = $0 }
                     .drivesShellBar()
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
@@ -607,6 +660,9 @@ struct HomeView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
+                // The band's height follows the focused row (see `currentBandHeight`);
+                // glide the resize instead of snapping the hero zone between rows.
+                .animation(.easeInOut(duration: 0.35), value: focusedRowIndex)
                 .onChange(of: focusedRowIndex) { _, newValue in
                     focusInRowsTask?.cancel()
                     if newValue != nil {
@@ -619,17 +675,43 @@ struct HomeView: View {
                         }
                     }
                 }
+                .onChange(of: focusedRowIndex) { _, newValue in
+                    // Fork edit #8: a non-title row (genres, streaming providers,
+                    // libraries) reports no Jellyfin item, so entering one clears the
+                    // hero — the backdrop crossfades back to the app's background and
+                    // the info block hides — instead of the previous title's hero
+                    // standing frozen behind the tiles (Heston's Run 26 photo 2). A
+                    // title row's first focused card reports its item again on the
+                    // way back, which restores that title's hero.
+                    guard let newValue else { return }
+                    let sections = vm.orderedSections()
+                    guard sections.indices.contains(newValue) else { return }
+                    switch sections[newValue] {
+                    case .tags, .discoverProviders, .libraries:
+                        browseFocusItem = nil
+                    default:
+                        break
+                    }
+                }
             }
         }
+        // The band (and the next row's peek at its foot) reaches the screen's bottom
+        // edge; only the bottom safe area is ignored, so the rows keep their
+        // overscan-safe side insets and the banner keeps its top geometry.
+        .ignoresSafeArea(.container, edges: .bottom)
     }
     #endif
 
     /// Fork edit #8 rework: a Home row's opacity in the tvOS band — while the band is in
-    /// its hero shape, only the focused row is visible and the rest fade out around it.
-    /// `focusInRows` is only ever driven on tvOS, so off tvOS (and before focus first
-    /// lands) this is always 1 and every row shows, exactly as it always has.
+    /// its hero shape, the focused row is visible and the rest fade out around it, except
+    /// the row directly below the focused one: it stays visible so the sliver of it the
+    /// band's height leaves room for (see `currentBandHeight`) reads as the scroll hint
+    /// instead of dead space. `focusInRows` is only ever driven on tvOS, so off tvOS
+    /// (and before focus first lands) this is always 1 and every row shows, exactly as
+    /// it always has.
     private func bandRowOpacity(_ idx: Int) -> Double {
-        (!focusInRows || focusedRowIndex == idx) ? 1 : 0
+        guard focusInRows, let focused = focusedRowIndex else { return 1 }
+        return (idx == focused || idx == focused + 1) ? 1 : 0
     }
 
     /// The Home sections (the unreachable-servers line, then every row), shared by the
@@ -668,6 +750,7 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
+            .background { bandHeightProbe(idx) }
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -726,6 +809,7 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
+            .background { bandHeightProbe(idx) }
 
         case .tags(let tagRow):
             TagRow(
@@ -740,6 +824,7 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
+            .background { bandHeightProbe(idx) }
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -763,6 +848,7 @@ struct HomeView: View {
                 .id(section.id)
                 .opacity(bandRowOpacity(idx))
                 .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
+                .background { bandHeightProbe(idx) }
             }
 
         case .trakt(let row):
@@ -778,12 +864,14 @@ struct HomeView: View {
                 imageURLProvider: { vm.imageURL(for: $0, rowType: row.type) },
                 onItemSelected: { selectedItem = $0 },
                 onCatalogSelected: { selectedCatalogMedia = $0 },
-                onItemFocused: { browseFocusItem = $0 }
+                onItemFocused: { browseFocusItem = $0 },
+                onNonItemFocused: { browseFocusItem = nil }
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
+            .background { bandHeightProbe(idx) }
 
         case .libraries(let libraries):
             LibraryRow(
@@ -799,6 +887,7 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
+            .background { bandHeightProbe(idx) }
         }
         }
     }

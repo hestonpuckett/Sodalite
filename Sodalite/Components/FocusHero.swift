@@ -164,33 +164,49 @@ struct FocusHeroBackdrop: View {
 struct FocusHeroInfo: View {
     /// The item that currently holds focus (raw, undebounced).
     let item: JellyfinItem?
-    /// False while focus sits outside the browse rows (Home's banner, the shell chrome). The
-    /// block then fades out after a short delay that outlasts the transient nils focus passes
-    /// through between rows, so moving between rows never flickers it.
+    /// False while focus sits outside the browse rows (Home's banner, the shell chrome);
+    /// the block then renders nothing. The caller owns the exit debounce: Home passes its
+    /// `focusInRows`, which already holds for 300 ms after focus leaves the rows — outlasting
+    /// the transient nils focus passes through between rows, so moving between rows never
+    /// flickers the block — and the library grid passes true (focus there is always on a
+    /// title). Keeping the delay in the caller leaves this view with exactly one gate —
+    /// active, with a settled item — instead of a second debounced state of its own.
     var isActive: Bool = true
 
     @Environment(\.dependencies) private var dependencies
     @Environment(\.appState) private var appState
 
     @State private var settled: JellyfinItem?
-    @State private var recentlyActive = true
+    /// The settled item's full detail record, fetched when the row item carries no overview
+    /// (the Home row and grid queries ask for none of the overview fields), so the block can
+    /// still show the description. Only ever fills in for the item `settled` names.
+    @State private var enrichedItem: JellyfinItem?
     /// The logo owner whose request already failed once, so the text title takes the slot
     /// instead of the request being retried on every redraw.
     @State private var logoFailedFor: String?
 
+    /// What the block renders: the enriched record once it lands, the settled row item
+    /// until then (logo, facts and episode line all read from the row item at once; the
+    /// overview fades in with the detail fetch).
+    private var displayItem: JellyfinItem? {
+        if let enrichedItem, let settled, enrichedItem.originKey == settled.originKey {
+            return enrichedItem
+        }
+        return settled
+    }
+
     var body: some View {
         #if os(tvOS)
         Group {
-            if let settled, recentlyActive {
-                infoBlock(for: settled)
+            if let displayItem, isActive {
+                infoBlock(for: displayItem)
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: settled?.originKey)
-        .animation(.easeInOut(duration: 0.3), value: recentlyActive)
+        .animation(.easeInOut(duration: 0.3), value: displayItem?.originKey)
+        .animation(.easeInOut(duration: 0.3), value: isActive)
         .allowsHitTesting(false)
         .task(id: item?.originKey) { await settleItem() }
-        .task(id: isActive) { await updateActivity() }
         #else
         EmptyView()
         #endif
@@ -198,19 +214,20 @@ struct FocusHeroInfo: View {
 
     #if os(tvOS)
     private func settleItem() async {
+        let target = item
+        enrichedItem = nil
         try? await Task.sleep(for: .milliseconds(200))
         guard !Task.isCancelled else { return }
-        settled = item
-    }
-
-    private func updateActivity() async {
-        if isActive {
-            recentlyActive = true
-            return
-        }
-        try? await Task.sleep(for: .milliseconds(300))
-        guard !Task.isCancelled else { return }
-        recentlyActive = false
+        settled = target
+        // Row and grid items are fetched without an overview; pull the item's detail
+        // record so the description can show. A failure just leaves the block without
+        // an overview — the logo, facts and episode line are already up.
+        guard let target, target.overview?.isEmpty ?? true else { return }
+        let session = dependencies.sessionRegistry.session(for: target)
+        guard let detail = try? await session.itemService.getItemDetail(
+                userID: session.userID, itemID: target.id),
+              !Task.isCancelled, settled?.originKey == target.originKey else { return }
+        enrichedItem = detail
     }
 
     private func infoBlock(for item: JellyfinItem) -> some View {

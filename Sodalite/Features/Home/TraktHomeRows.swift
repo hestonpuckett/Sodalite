@@ -84,6 +84,10 @@ struct TraktHomeRow: View {
     /// Fork edit #8: reports an owned card that takes focus, for the tvOS focus hero. Catalog
     /// entries carry no Jellyfin item, so they never report.
     var onItemFocused: ((JellyfinItem) -> Void)? = nil
+    /// Fork edit #8: reports a catalog card taking focus, so the host can clear the focus
+    /// hero back to the plain background — a catalog entry is not a library title and must
+    /// not leave the previous row's hero standing behind it.
+    var onNonItemFocused: (() -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -122,9 +126,9 @@ struct TraktHomeRow: View {
                             }
                             .mediaContextMenu(for: item) { onItemSelected($0) }
                         case .catalog(let traktItem, let media):
-                            FocusableCard {
-                                onCatalogSelected(media)
-                            } content: { isFocused in
+                            FocusableCard(action: { onCatalogSelected(media) }, onFocusChange: { gained in
+                                if gained { onNonItemFocused?() }
+                            }) { isFocused in
                                 SeerrMediaCard(media: media, isFocused: isFocused, posterURL: traktItem.posterURL)
                             }
                         }
