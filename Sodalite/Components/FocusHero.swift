@@ -1,18 +1,27 @@
 import SwiftUI
 
-/// Standing fork edit #8 (PuckFlix, added 2026-12-16 at Heston's direction): the focus-driven
-/// backdrop hero on the tvOS browse screens. While the viewer moves through the Home rows or a
-/// library grid, the focused item's backdrop fills the screen behind the cards and a short info
-/// block (logo or title, facts, overview) sits at the top leading corner, the way the TV apps he
-/// pointed at present their home screens. tvOS only: both views render nothing on iOS, so the
-/// phone's browsing is untouched. Focus itself never waits on any of this — the views only READ
-/// the item that already holds focus, settle it through a short debounce so fast scrolling does
-/// not thrash image loads, and paint from the shared `ImageCache` once the art is decoded.
+/// Standing fork edit #8 (PuckFlix, added 2026-12-16 at Heston's direction; layout reworked
+/// the same day after his first test): the focus-driven backdrop hero on the tvOS browse
+/// screens. While the viewer moves through the Home rows or a library grid, the focused item's
+/// backdrop becomes an ambient blend behind the whole screen and a short info block (logo or
+/// title, facts, overview) stands in clear space of its own — on Home in the dedicated hero
+/// zone above the one-row band, in a grid in the fixed slot above the cards — the way the TV
+/// apps he pointed at present their home screens. tvOS only: both views render nothing on iOS,
+/// so the phone's browsing is untouched. Focus itself never waits on any of this — the views
+/// only READ the item that already holds focus, settle it through a short debounce so fast
+/// scrolling does not thrash image loads, and paint from the shared `ImageCache` once the art
+/// is decoded.
 
-/// The full-screen backdrop layer: the settled item's Backdrop image (the image service already
-/// falls back to the parent series backdrop for an episode), crossfading over ~0.45 s when focus
-/// settles on a different item, under a left/bottom scrim that keeps the info block and the card
-/// captions readable. An item with no backdrop falls back to its poster, blurred; an item with no
+/// The full-screen backdrop layer, an ambient blend of the settled item's Backdrop image (the
+/// image service already falls back to the parent series backdrop for an episode), crossfading
+/// over ~0.45 s when focus settles on a different item. Each layer is the image twice: underneath,
+/// the image itself blurred past recognition and grown past the screen's edges, a calm field of
+/// the backdrop's own colours; above it, the sharp image feathered into that field over the top
+/// right — one gradient's alpha multiplied by another's, so no seam shows where the photograph
+/// ends. The info block reads over the calm left of the field, which is what keeps it legible
+/// without a scrim; the one gradient left is a gentle darkening at the foot of the screen for
+/// the row titles and card captions. An item with no backdrop falls back to its poster as the
+/// field alone, the way the poster fallback has always been a blurred field; an item with no
 /// art at all fades the layer out to the app's own background. Never a blank or broken frame: a
 /// backdrop that fails to load simply leaves the previous one up.
 struct FocusHeroBackdrop: View {
@@ -25,7 +34,10 @@ struct FocusHeroBackdrop: View {
         let id = UUID()
         let key: String
         let image: PlatformImage
-        let blurred: Bool
+        /// True when the image is a real backdrop, so it also paints the sharp feathered
+        /// layer. A poster-only item has no sharp layer: its blurred field is the whole
+        /// treatment.
+        let hasSharp: Bool
     }
 
     @State private var layers: [Layer] = []
@@ -34,14 +46,10 @@ struct FocusHeroBackdrop: View {
         #if os(tvOS)
         ZStack {
             ForEach(layers) { layer in
-                Image(platformImage: layer.image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .blur(radius: layer.blurred ? 28 : 0)
-                    .scaleEffect(layer.blurred ? 1.15 : 1)
+                layerView(layer)
                     .transition(.opacity)
             }
-            scrim
+            bandGradient
                 .opacity(layers.isEmpty ? 0 : 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,32 +62,63 @@ struct FocusHeroBackdrop: View {
     }
 
     #if os(tvOS)
-    /// Left and bottom gradients over the art, plus a lighter top one: the info block lives at
-    /// the top leading corner and the card rows ride over the foot of the screen.
-    private var scrim: some View {
+    /// One backdrop, twice: the ambient field and, for a real backdrop, the sharp art
+    /// feathered over its top right. Composited as one group so the crossfade fades the
+    /// finished blend, never its two halves separately.
+    private func layerView(_ layer: Layer) -> some View {
         ZStack {
+            Image(platformImage: layer.image)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .blur(radius: 55)
+                .scaleEffect(1.25)
+            if layer.hasSharp {
+                Image(platformImage: layer.image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .mask { sharpMask }
+            }
+        }
+        .compositingGroup()
+    }
+
+    /// The sharp layer's feather: opaque over the top right (roughly the right two thirds and
+    /// the top three fifths), dissolving leftwards across the middle of the screen and downwards
+    /// past it. The horizontal gradient carries the left feather; masked by the vertical one,
+    /// the two alphas multiply, so the corner where they meet is the softest of all.
+    private var sharpMask: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .clear, location: 0.18),
+                .init(color: .white, location: 0.55),
+                .init(color: .white, location: 1)
+            ],
+            startPoint: .leading, endPoint: .trailing
+        )
+        .mask {
             LinearGradient(
                 stops: [
-                    .init(color: .black.opacity(0.55), location: 0),
-                    .init(color: .black.opacity(0), location: 0.6)
-                ],
-                startPoint: .leading, endPoint: .trailing
-            )
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.65), location: 0),
-                    .init(color: .black.opacity(0), location: 0.45)
-                ],
-                startPoint: .bottom, endPoint: .top
-            )
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.35), location: 0),
-                    .init(color: .black.opacity(0), location: 0.3)
+                    .init(color: .white, location: 0),
+                    .init(color: .white, location: 0.35),
+                    .init(color: .clear, location: 0.75),
+                    .init(color: .clear, location: 1)
                 ],
                 startPoint: .top, endPoint: .bottom
             )
         }
+    }
+
+    /// The one gradient the rows still get: a gentle darkening across the lower third of the
+    /// screen, so row titles and card captions stay legible over a bright field.
+    private var bandGradient: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0.5), location: 0),
+                .init(color: .black.opacity(0), location: 0.35)
+            ],
+            startPoint: .bottom, endPoint: .top
+        )
     }
 
     /// Debounced settle: 200 ms of stillness before anything loads, so a fast scroll across a
@@ -109,7 +148,7 @@ struct FocusHeroBackdrop: View {
         // A failed load keeps the previous layer rather than flashing to the bare background.
         guard let image = ImageCache.shared.image(for: url) else { return }
         withAnimation(.easeInOut(duration: 0.45)) {
-            layers.append(Layer(key: key, image: image, blurred: backdropURL == nil))
+            layers.append(Layer(key: key, image: image, hasSharp: backdropURL != nil))
             if layers.count > 2 { layers.removeFirst(layers.count - 2) }
         }
     }
@@ -224,11 +263,14 @@ struct FocusHeroInfo: View {
     }
 
     /// Logo when the item (or its series) has one and logos are enabled, the text title
-    /// otherwise. The slot's height is fixed so a late logo cannot move the lines below it.
-    /// Whether THIS item owns a logo is known from its snapshot (the row field set carries
-    /// ImageTags), so a logo-less title paints its text at once; only an episode's series logo
-    /// is genuinely unknown from the snapshot, and it resolves through the tagless logo URL the
-    /// detail pages use, swapping to the text title if the server answers 404.
+    /// otherwise. The slot's height is fixed so a late logo cannot move the lines below it,
+    /// and the mark itself is capped — at most ~116 pt tall and ~45 % of the 1920 pt screen
+    /// wide, aspect preserved — so a wide mark (a Die Hard) can never sprawl across the hero
+    /// the way an uncapped one did over the library cards. Whether THIS item owns a logo is
+    /// known from its snapshot (the row field set carries ImageTags), so a logo-less title
+    /// paints its text at once; only an episode's series logo is genuinely unknown from the
+    /// snapshot, and it resolves through the tagless logo URL the detail pages use, swapping
+    /// to the text title if the server answers 404.
     @ViewBuilder
     private func logoOrTitle(for item: JellyfinItem, policy: SpoilerPolicy) -> some View {
         let logoOwnerID = (item.type == .episode || item.type == .season)
@@ -250,7 +292,7 @@ struct FocusHeroInfo: View {
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 560, maxHeight: 132, alignment: .leading)
+                        .frame(maxWidth: 860, maxHeight: 116, alignment: .leading)
                 } placeholder: {
                     Color.clear
                 }
@@ -262,7 +304,7 @@ struct FocusHeroInfo: View {
                     .minimumScaleFactor(0.7)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 132, maxHeight: 132, alignment: .bottomLeading)
+        .frame(maxWidth: .infinity, minHeight: 116, maxHeight: 116, alignment: .bottomLeading)
     }
     #endif
 }
