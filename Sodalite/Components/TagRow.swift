@@ -41,8 +41,10 @@ struct TagCardData: Identifiable, Sendable {
     let backdropURL: URL?
     /// The same artwork at full-bleed width, for the focus hero's backdrop (fork edit #8,
     /// Run 29): the tile's `wideCard` fetch is 960 px, which reads soft stretched across
-    /// a TV. Nil when the tile has no artwork at all.
-    let heroBackdropURL: URL? = nil
+    /// a TV. Nil when the tile has no artwork at all. A `var`, not a `let`: a constant
+    /// with a default value is left out of the memberwise initializer entirely, so the
+    /// one construction that passes it would not compile (found by the Run 29 tvOS build).
+    var heroBackdropURL: URL? = nil
 }
 
 struct GenreCard: View {
