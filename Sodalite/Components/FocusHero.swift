@@ -142,7 +142,25 @@ struct FocusHeroBackdrop: View {
             return
         }
         if ImageCache.shared.image(for: url) == nil {
-            await ImageCache.prefetch([url], auth: ImageAuth.snapshot(dependencies.sessionRegistry))
+            // Retry the warm-up instead of trusting a single pass (Run 28). Every surface
+            // that reliably shows art loads through AsyncCachedImage's multi-attempt
+            // ladder; this settle used to make exactly one prefetch pass, and
+            // `prefetchOne` treats a truncated body — the server still writing its
+            // resize, the Sodalite#123 race — or any transient failure as final. So
+            // whether a title got a backdrop at all depended on whether another
+            // surface had already warmed this exact URL into the cache, which is
+            // what left roughly half of Heston's movies with no backdrop in Run 27
+            // (the server serves every one of them: verified against his library in
+            // the Run 28 audit). A refused payload is dropped from the HTTP cache by
+            // ImageFetch itself, so each pass asks the server again; three passes
+            // with a short backoff mirror the foreground ladder closely enough.
+            let auth = ImageAuth.snapshot(dependencies.sessionRegistry)
+            for attempt in 0..<3 {
+                await ImageCache.prefetch([url], auth: auth)
+                if ImageCache.shared.image(for: url) != nil || Task.isCancelled { break }
+                try? await Task.sleep(for: .milliseconds(300 * (attempt + 1)))
+                guard !Task.isCancelled else { return }
+            }
         }
         guard !Task.isCancelled else { return }
         // A failed load keeps the previous layer rather than flashing to the bare background.
@@ -170,64 +188,68 @@ struct FocusHeroInfo: View {
     /// the transient nils focus passes through between rows, so moving between rows never
     /// flickers the block — and the library grid passes true (focus there is always on a
     /// title). Keeping the delay in the caller leaves this view with exactly one gate —
-    /// active, with a settled item — instead of a second debounced state of its own.
+    /// active, with an item — instead of a second debounced state of its own.
     var isActive: Bool = true
 
     @Environment(\.dependencies) private var dependencies
     @Environment(\.appState) private var appState
 
-    @State private var settled: JellyfinItem?
-    /// The settled item's full detail record, fetched when the row item carries no overview
-    /// (the Home row and grid queries ask for none of the overview fields), so the block can
-    /// still show the description. Only ever fills in for the item `settled` names.
-    @State private var enrichedItem: JellyfinItem?
+    /// An overview fetched for the current item when its row payload carries none, and
+    /// the item it belongs to. A supplement only (Run 28): the block paints its logo,
+    /// facts and episode line straight from the item it is handed, immediately — the
+    /// Run 25–27 design gated the WHOLE block on a debounced settle state fed by a
+    /// `.task(id:)`, and on device the block never painted at all, under two different
+    /// gating arrangements in a row. Nothing async stands between the item and the
+    /// block any more; this fetch only joins the description when (and if) it lands.
+    @State private var fetchedOverview: String?
+    @State private var fetchedOverviewFor: String?
     /// The logo owner whose request already failed once, so the text title takes the slot
     /// instead of the request being retried on every redraw.
     @State private var logoFailedFor: String?
 
-    /// What the block renders: the enriched record once it lands, the settled row item
-    /// until then (logo, facts and episode line all read from the row item at once; the
-    /// overview fades in with the detail fetch).
-    private var displayItem: JellyfinItem? {
-        if let enrichedItem, let settled, enrichedItem.originKey == settled.originKey {
-            return enrichedItem
-        }
-        return settled
+    /// The overview the block shows for `item`: the payload's own now that the row
+    /// field set carries it (Run 28), else the fetched one when it belongs to this
+    /// item.
+    private func overviewText(for item: JellyfinItem) -> String? {
+        if let overview = item.overview, !overview.isEmpty { return overview }
+        guard fetchedOverviewFor == item.originKey else { return nil }
+        return fetchedOverview
     }
 
     var body: some View {
         #if os(tvOS)
         Group {
-            if let displayItem, isActive {
-                infoBlock(for: displayItem)
+            if let item, isActive {
+                infoBlock(for: item)
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: displayItem?.originKey)
+        .animation(.easeInOut(duration: 0.3), value: item?.originKey)
         .animation(.easeInOut(duration: 0.3), value: isActive)
         .allowsHitTesting(false)
-        .task(id: item?.originKey) { await settleItem() }
+        .task(id: item?.originKey) { await fetchOverviewIfNeeded() }
         #else
         EmptyView()
         #endif
     }
 
     #if os(tvOS)
-    private func settleItem() async {
-        let target = item
-        enrichedItem = nil
+    /// Backstop for an item whose payload carries no overview (a Trakt-owned row
+    /// item, or a surface still on a slim field set): fetch the detail record and
+    /// keep only its overview. The block is already up without it; a failure just
+    /// leaves the description out.
+    private func fetchOverviewIfNeeded() async {
+        fetchedOverview = nil
+        fetchedOverviewFor = nil
+        guard let target = item, target.overview?.isEmpty ?? true else { return }
         try? await Task.sleep(for: .milliseconds(200))
         guard !Task.isCancelled else { return }
-        settled = target
-        // Row and grid items are fetched without an overview; pull the item's detail
-        // record so the description can show. A failure just leaves the block without
-        // an overview — the logo, facts and episode line are already up.
-        guard let target, target.overview?.isEmpty ?? true else { return }
         let session = dependencies.sessionRegistry.session(for: target)
         guard let detail = try? await session.itemService.getItemDetail(
                 userID: session.userID, itemID: target.id),
-              !Task.isCancelled, settled?.originKey == target.originKey else { return }
-        enrichedItem = detail
+              !Task.isCancelled, item?.originKey == target.originKey else { return }
+        fetchedOverview = detail.overview
+        fetchedOverviewFor = target.originKey
     }
 
     private func infoBlock(for item: JellyfinItem) -> some View {
@@ -240,7 +262,7 @@ struct FocusHeroInfo: View {
                     .fontWeight(.semibold)
             }
             ItemMetadataRow(item: item, extras: metaExtras(for: item))
-            if let overview = item.overview, !overview.isEmpty,
+            if let overview = overviewText(for: item), !overview.isEmpty,
                !policy.isHidden(item, surface: .text) {
                 Text(overview)
                     .font(.body)

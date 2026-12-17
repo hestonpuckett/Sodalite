@@ -620,7 +620,14 @@ enum JellyfinEndpoint: APIEndpoint {
     /// the same FilterCache keys and two writers of one key must not carry different field sets.
     /// `DateCreated`, `SortName` and `ProviderIds` are what a combined Home sorts and deduplicates by
     /// (Sodalite#85), small enough to ride on every card.
-    nonisolated static let homeRowFields = "ImageTags,BackdropImageTags,ParentBackdropImageTags,SeriesPrimaryImageTag,Width,Height,DateCreated,SortName,ProviderIds,PrimaryImageAspectRatio"
+    /// Fork edit #8 (Run 28): `Overview`, `Genres`, `OfficialRating` and `ProductionYear` ride along
+    /// because the tvOS focus hero renders from the row item itself — logo, facts and the three-line
+    /// description — and the hero carousel's query had been adding exactly these four on top of this
+    /// set all along (HomeViewModel+Hero), which is why the carousel's hero always had a description
+    /// and the focus hero never did: every Home row and library grid item arrived with `overview`
+    /// nil, leaving the block to a best-effort per-item detail fetch. The four are small text/scalar
+    /// fields, not arrays, so the Sodalite#12/#68 payload concern does not apply to them.
+    nonisolated static let homeRowFields = "ImageTags,BackdropImageTags,ParentBackdropImageTags,SeriesPrimaryImageTag,Width,Height,DateCreated,SortName,ProviderIds,PrimaryImageAspectRatio,Overview,Genres,OfficialRating,ProductionYear"
 
     /// Music browse rows: image tags + album/artist linkage; IndexNumber/ParentIndexNumber/RunTimeTicks/ProductionYear come back without an explicit Fields request.
     nonisolated static let musicListFields = "ImageTags,Artists,AlbumArtist,AlbumId,AlbumPrimaryImageTag"

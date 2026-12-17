@@ -60,11 +60,12 @@ struct HomeView: View {
     /// until the focused row has been measured; `currentBandHeight` does the real work.
     private static var bandHeight: CGFloat { 580 }
 
-    /// What the band adds under the focused row: the 40 pt inter-row spacing plus a ~48 pt
-    /// sliver of the next row — its heading and the tops of its posters — at the band's
-    /// bottom edge, as the scroll hint (Heston's Run 26 note: the band's dead space under
-    /// the focused row should show the next row peeking instead).
-    private static var bandPeekAllowance: CGFloat { 88 }
+    /// What the band adds under the focused row: the 40 pt inter-row spacing plus a 95 pt
+    /// slice of the next row — its heading and a real share of its posters — at the band's
+    /// bottom edge, as the scroll hint (Heston's Run 26 note asked for the next row peeking
+    /// instead of dead space; his Run 27 note raised the peek from the original ~48 pt to
+    /// 95 pt, so the allowance is 40 + 95).
+    private static var bandPeekAllowance: CGFloat { 135 }
 
     /// Fork edit #8: each band section's measured height, by section index, probed by the
     /// sections themselves (see `bandHeightProbe`). Lets the band size to the focused row
