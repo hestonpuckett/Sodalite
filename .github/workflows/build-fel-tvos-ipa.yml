@@ -23,10 +23,10 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Select latest stable Xcode
+      - name: Select Xcode 27.2 (pinned)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '27.2'
 
       - name: Install XcodeGen
         run: brew install xcodegen
