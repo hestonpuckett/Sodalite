@@ -100,71 +100,20 @@ struct HomeView: View {
     /// bottom edge, see `bandChevronVisible`).
     private static var bandPeekAllowance: CGFloat { 40 }
 
-    /// Fork edit #8 (Run 31): how much of the large-card hero lift `heroInfoLift`
-    /// hands back. Run 30 lifted the info block by the focused row's whole card
-    /// growth (~99 pt for a poster row at the 1.3 scale); on Heston's TV the block
-    /// then sat a touch high, so the lift keeps the growth minus these 24 pt
-    /// (~75 pt for a poster row), render-only as before.
-    private static var largePosterLiftTrim: CGFloat { 24 }
-
     /// Fork edit #8: each band section's measured height, by section index, probed by the
     /// sections themselves (see `bandHeightProbe`). Lets the band size to the focused row
     /// plus the peek allowance whatever that row's card shape is, instead of one fixed
     /// height that leaves tall air under short rows and none under poster rows.
     @State private var bandRowHeights: [Int: CGFloat] = [:]
 
-    /// Fork edit #8 (Run 30): the row focus last actually held, as opposed to
-    /// `focusedRowIndex`, which passes through nil on every row-to-row hop. The
-    /// band's opacity, its chevron and the hero lift read this — all render-only
-    /// reads, where the one-pass lag of a handler-written state costs nothing
-    /// but a beat of the outgoing row's fade (and reading the raw state instead
-    /// flashed every row to full opacity on the nil, the band's scroll view
-    /// being unclipped). What must NOT read it is the band's frame height:
-    /// Runs 30–31 drove that from handler-written state and broke the
-    /// down-press — see `currentBandHeight`.
-    @State private var bandFocusIndex: Int?
-
-    /// The band height the layout wears, computed from the focus state during
-    /// the body pass itself — never written from a handler. Run 29 computed it
-    /// this way, from the raw focus state, and vertical moves landed on a
-    /// single press; its one fault was the 0.35 s glide `.animation(value:
-    /// focusedRowIndex)` put on the resize, which read as jitter. Run 30 turned
-    /// the height into @State moved by a 300 ms timer glide; Run 31 into @State
-    /// written synchronously in the focus-change handler, with a snap
-    /// correction behind it — and BOTH builds ate the first down-press of
-    /// every hop (Heston: 'hit the scroll button twice quickly'). The Run 32
-    /// trace: everything else on the vertical path — the scrollTo handler, the
-    /// scroll-to-top debounce, the rows' focus sections, the cards — is
-    /// byte-identical between the working Run 29 and the two broken builds.
-    /// The one structural change common to both broken builds is that the
-    /// band's frame height, and with it the hero zone's complementary height,
-    /// stopped being a function of the body pass and became state written from
-    /// onChange handlers — so a hop reached its final layout only in a SECOND
-    /// update pass, the focus change having already rendered with both frames
-    /// still sized for the outgoing row. The handler's resize then shifted the
-    /// just-focused card's on-screen position in the same beat the focus
-    /// engine was committing the move, and the move was nullified: the press
-    /// spent, focus unmoved. And the handler state the dead press left behind
-    /// — the incoming row's index and height, never reverted, the raw focus
-    /// state never having changed — is why the immediate second press landed:
-    /// its layout was already final in the first pass. So the height is
-    /// computed again, in the pass: from the raw focus state when it names a
-    /// row, falling back through the nil transient to the last row actually
-    /// held (whose handler write settled long before this hop, so it is not
-    /// part of the hop's passes), and it snaps — no glide keyed on the focus
-    /// state returns. What the trace proves is the two-pass structure and that
-    /// it arrived with Run 30; whether the engine's internals match this
-    /// account in every detail, only Heston's TV can confirm.
+    /// The band's height while focus is in the rows: the focused row's measured height
+    /// plus the peek allowance, clamped so an unusually tall or short row can never
+    /// squeeze the hero zone off the screen. Falls back to the fixed height until the
+    /// focused row has been measured.
     private var currentBandHeight: CGFloat {
-        guard let idx = focusedRowIndex ?? bandFocusIndex else { return Self.bandHeight }
-        return bandHeightTarget(for: idx)
-    }
-
-    /// The band's height for a row: its measured height plus the peek allowance,
-    /// clamped so an unusually tall or short row can never squeeze the hero zone off
-    /// the screen. Falls back to the fixed height until the row has been measured.
-    private func bandHeightTarget(for idx: Int) -> CGFloat {
-        guard let height = bandRowHeights[idx] else { return Self.bandHeight }
+        guard let focused = focusedRowIndex, let height = bandRowHeights[focused] else {
+            return Self.bandHeight
+        }
         return min(max(height + Self.bandPeekAllowance, 360), 700)
     }
 
@@ -696,16 +645,6 @@ struct HomeView: View {
                                       isActive: focusInRows)
                             .padding(.leading, 48)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                            // Fork edit #8 (Run 30): with large cards on, the band
-                            // grows by the focused row's card growth and the hero
-                            // zone shrinks by the same amount, which drops the
-                            // centred block toward the band by half of it — and in
-                            // Heston's Run 29 test the posters still reached the
-                            // description. The block lifts by the whole growth
-                            // (see `heroInfoLift`), render-only, so nothing feeds
-                            // back into the band's measurement.
-                            .offset(y: -heroInfoLift(vm: vm))
-                            .animation(.easeInOut(duration: 0.3), value: heroInfoLift(vm: vm))
                     }
                     .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
 
@@ -760,22 +699,9 @@ struct HomeView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
-                // No animation keyed on `focusedRowIndex`, and no layout state
-                // written from this handler (Run 32): Run 29's glide on the
-                // resize was the jitter, and Runs 30–31's handler-written band
-                // height — timer-driven, then synchronous — was the eaten
-                // down-press. The height is computed in the body pass again
-                // (see `currentBandHeight`); all this handler still feeds is
-                // the band's focus memory, which only render-only reads
-                // (opacity, the chevron, the hero lift) consume.
-                .onChange(of: focusedRowIndex) { _, newValue in
-                    // Fork edit #8 (Run 30): feed the band's focus memory. Only a
-                    // row actually landed on counts — the nil a hop passes
-                    // through, and the nil of focus leaving for the tab bar, both
-                    // leave the band's shape untouched.
-                    guard let newValue else { return }
-                    bandFocusIndex = newValue
-                }
+                // The band's height follows the focused row (see `currentBandHeight`);
+                // glide the resize instead of snapping the hero zone between rows.
+                .animation(.easeInOut(duration: 0.35), value: focusedRowIndex)
                 .onChange(of: focusedRowIndex) { _, newValue in
                     focusInRowsTask?.cancel()
                     if newValue != nil {
@@ -836,46 +762,10 @@ struct HomeView: View {
     }
 
     /// Whether the band's down-chevron stands: focus in the rows, and not on the last
-    /// section. Reads the band's focus memory rather than the raw focus state, so the
-    /// nil a row-to-row hop passes through never blinks it out mid-scroll. (tvOS
-    /// only — the state it reads is only ever driven there.)
+    /// section. (tvOS only — the state it reads is only ever driven there.)
     private func bandChevronVisible(vm: HomeViewModel) -> Bool {
-        guard focusInRows, let focused = bandFocusIndex else { return false }
+        guard focusInRows, let focused = focusedRowIndex else { return false }
         return focused < vm.orderedSections().count - 1
-    }
-
-    /// Fork edit #8 (Run 30): how far the hero info block lifts when large cards are
-    /// on — the focused row's card growth over its normal size, which is exactly the
-    /// amount the band grew (and so the amount the hero zone shrank) when the setting
-    /// scaled that row's cards: a poster row's cards grow 330 × 0.3 ≈ 99 pt, a
-    /// landscape row's or a browse tile row's 202 × 0.3 ≈ 61 pt, a square row's
-    /// 220 × 0.3 = 66 pt. The base heights are `LayoutMetrics`' own — the constants
-    /// the cards are drawn at before `cardScale` — and the band's measured height for
-    /// the row moves by the same figure, so the lift tracks the measurement rather
-    /// than a guessed constant. With the setting off the scale is 1 and the lift is
-    /// 0. The block is centred in the zone, so half the growth was coming out of the
-    /// clearance under the description; lifting by the whole growth restores that
-    /// clearance and banks the other half against the band's unclipped scroll.
-    /// Run 31 hands 24 pt of the lift back (`largePosterLiftTrim`): the whole
-    /// growth left the block sitting a touch high on Heston's TV.
-    private func heroInfoLift(vm: HomeViewModel) -> CGFloat {
-        let scale = dependencies.appearancePreferences.cardScale
-        guard scale > 1, let idx = bandFocusIndex ?? focusedRowIndex else { return 0 }
-        let sections = vm.orderedSections()
-        guard sections.indices.contains(idx) else { return 0 }
-        let cardBaseHeight: CGFloat
-        switch sections[idx] {
-        case .media(let row):
-            cardBaseHeight = LayoutMetrics.tv
-                .size(for: ArtworkShape.style(for: row.items, default: row.type.cardStyle)).height
-        case .trakt(_):
-            // Trakt rows draw poster cards (MediaCard in .poster, SeerrMediaCard).
-            cardBaseHeight = LayoutMetrics.tv.posterSize.height
-        case .tags(_), .discoverProviders, .libraries(_):
-            // The browse tiles draw at the landscape size, scaled whole.
-            cardBaseHeight = LayoutMetrics.tv.landscapeSize.height
-        }
-        return max(0, cardBaseHeight * (scale - 1) - Self.largePosterLiftTrim)
     }
     #endif
 
@@ -885,11 +775,8 @@ struct HomeView: View {
     /// removed the peek for the chevron, so the row below fades with the rest.)
     /// `focusInRows` is only ever driven on tvOS, so off tvOS (and before focus first
     /// lands) this is always 1 and every row shows, exactly as it always has.
-    /// Run 30: the comparison reads the band's focus memory, not the raw focus state —
-    /// the raw state passes through nil on every hop, and the nil used to read as "no
-    /// row focused" and flash every row back to full opacity for a beat mid-scroll.
     private func bandRowOpacity(_ idx: Int) -> Double {
-        guard focusInRows, let focused = bandFocusIndex else { return 1 }
+        guard focusInRows, let focused = focusedRowIndex else { return 1 }
         return idx == focused ? 1 : 0
     }
 
