@@ -620,7 +620,7 @@ struct HomeView: View {
                     ZStack {
                         heroCarousel(vm: vm, isCovered: homeIsHidden || focusInRows)
                             .opacity(focusInRows ? 0 : 1)
-                            .animation(.easeInOut(duration: 0.3), value: focusInRows)
+                            .animation(.easeInOut(duration: 0.35), value: focusInRows)
                         // The info block's frame is unconditional — it fills the hero
                         // zone whenever the zone has its row-mode height — and its one
                         // gate is `focusInRows`, the same state that shapes the band
@@ -676,11 +676,16 @@ struct HomeView: View {
                         // The band shows one row: bring the newly focused one to the band's
                         // top, so its heading and cards sit in the band together instead of
                         // wherever the reveal scroll happened to leave them.
-                        // Run 37: the scrollTo glides again - Run 36's instant scrollTo
-                        // made hops harsh on device ("way worse, not smooth at all"),
-                        // so the glide returns as the hop's ONLY animation; every
-                        // crossfade removed in Run 36 stays removed, so one press
-                        // produces one motion and no double-exposure.
+                        // Run 38: the scrollTo glides on the hop's one shared clock
+                        // (easeInOut, 0.35) - the clock every focus-driven
+                        // transition now shares. Runs 29-35 ran them on mismatched,
+                        // staggered clocks (0.3 crossfades here, a 0.45 backdrop
+                        // fade starting only after its settle there), so the stack
+                        // never settled between presses: the jitter in Heston's
+                        // video. Run 36's answer - removing the fades outright -
+                        // was rejected on device ("way worse"); Run 37 restored
+                        // this glide alone; Run 38 restores the fades onto this
+                        // same clock instead of removing them.
                         guard let newValue else { return }
                         let sections = vm.orderedSections()
                         guard sections.indices.contains(newValue) else { return }
@@ -803,6 +808,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
+            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -860,6 +866,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
+            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .tags(let tagRow):
             TagRow(
@@ -874,6 +881,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
+            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -900,6 +908,7 @@ struct HomeView: View {
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
                 .opacity(bandRowOpacity(idx))
+                .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
                 }
 
         case .trakt(let row):
@@ -921,6 +930,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
+            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .libraries(let libraries):
             LibraryRow(
@@ -939,6 +949,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
+            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
         }
         }
     }

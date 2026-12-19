@@ -14,7 +14,7 @@ import SwiftUI
 
 /// The full-screen backdrop layer, an ambient blend of the settled item's Backdrop image (the
 /// image service already falls back to the parent series backdrop for an episode), crossfading
-/// over ~0.45 s when focus settles on a different item. Each layer is the image twice: underneath,
+/// over 0.35 s when focus settles on a different item (Run 38: the hop's shared clock). Each layer is the image twice: underneath,
 /// the image itself blurred past recognition and grown past the screen's edges, a calm field of
 /// the backdrop's own colours; above it, the sharp image feathered into that field over the top
 /// right — one gradient's alpha multiplied by another's, so no seam shows where the photograph
@@ -88,8 +88,9 @@ struct FocusHeroBackdrop: View {
 
     /// One backdrop, twice: the ambient field and, for a real backdrop, the sharp art
     /// feathered over its top right. Composited as one group so the blend swaps as one
-    /// finished picture, never its two halves separately. (Run 36: the swap cuts - the
-    /// layer carries no transition.)
+    /// finished picture, never its two halves separately. (Run 38: the opacity
+    /// transition Run 36 removed is restored, driven by settle()'s withAnimation on
+    /// the hop's shared 0.35 clock.)
     private func layerView(_ layer: Layer) -> some View {
         ZStack {
             Image(platformImage: layer.image)
@@ -109,6 +110,7 @@ struct FocusHeroBackdrop: View {
             }
         }
         .compositingGroup()
+        .transition(.opacity)
     }
 
     /// The sharp layer's feather: opaque over the top right (roughly the right two thirds and
@@ -185,7 +187,7 @@ struct FocusHeroBackdrop: View {
             hasSharp = false
         }
         guard let url else {
-            withAnimation(.easeInOut(duration: 0.45)) { layers = [] }
+            withAnimation(.easeInOut(duration: 0.35)) { layers = [] }
             return
         }
         guard layers.last?.key != key else { return }
@@ -213,7 +215,7 @@ struct FocusHeroBackdrop: View {
         guard !Task.isCancelled else { return }
         // A failed load keeps the previous layer rather than flashing to the bare background.
         guard let image = ImageCache.shared.image(for: url) else { return }
-        withAnimation(.easeInOut(duration: 0.45)) {
+        withAnimation(.easeInOut(duration: 0.35)) {
             layers.append(Layer(key: key, image: image, hasSharp: hasSharp))
             if layers.count > 2 { layers.removeFirst(layers.count - 2) }
         }
@@ -295,11 +297,15 @@ struct FocusHeroInfo: View {
         Group {
             if let item, isActive {
                 infoBlock(for: item)
+                    .transition(.opacity)
             } else if let catalog, isActive {
                 catalogBlock(for: catalog)
+                    .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: isActive)
+        .animation(.easeInOut(duration: 0.35), value: isActive)
+        .animation(.easeInOut(duration: 0.35), value: item?.originKey)
+        .animation(.easeInOut(duration: 0.35), value: catalog?.id)
         .animation(.easeInOut(duration: 0.3), value: infoScrimVisible)
         .allowsHitTesting(false)
         .task(id: item?.originKey) { await fetchDetailIfNeeded() }
