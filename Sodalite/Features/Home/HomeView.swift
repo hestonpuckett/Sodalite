@@ -87,49 +87,26 @@ struct HomeView: View {
     @State private var focusInRows = false
     @State private var focusInRowsTask: Task<Void, Never>?
 
-    /// The tvOS band's fallback height: tall enough for the tallest row at the standard
-    /// card size (a poster row runs ~490 pt with its heading and captions), with air under
-    /// shorter landscape rows. The hero zone takes whatever of the screen is left. Used
-    /// until the focused row has been measured; `currentBandHeight` does the real work.
-    private static var bandHeight: CGFloat { 580 }
-
-    /// What the band adds under the focused row: the 40 pt inter-row spacing alone, so the
-    /// band fits the focused row exactly (Run 29 took the next row's peek back out at
-    /// Heston's ask — Runs 26–28 carried a slice of the next row at the band's foot as
-    /// the scroll hint, latterly 95 pt; the hint is now the down-chevron at the screen's
-    /// bottom edge, see `bandChevronVisible`).
-    private static var bandPeekAllowance: CGFloat { 40 }
-
-    /// Fork edit #8: each band section's measured height, by section index, probed by the
-    /// sections themselves (see `bandHeightProbe`). Lets the band size to the focused row
-    /// plus the peek allowance whatever that row's card shape is, instead of one fixed
-    /// height that leaves tall air under short rows and none under poster rows.
-    @State private var bandRowHeights: [Int: CGFloat] = [:]
-
-    /// The band's height while focus is in the rows: the focused row's measured height
-    /// plus the peek allowance, clamped so an unusually tall or short row can never
-    /// squeeze the hero zone off the screen. Falls back to the fixed height until the
-    /// focused row has been measured.
+    /// The tvOS band's height (Run 35): a constant computed in the layout pass
+    /// from the card-scale preference alone — the same value for every row, so
+    /// the band's frame and the hero zone above it never resize while the band
+    /// scrolls. Runs 29–34 instead measured each row with a GeometryReader
+    /// probe and sized the band to the focused row: the ScrollView's own frame
+    /// then changed height mid-scroll whenever consecutive rows differed in
+    /// height, and the probe preference writes forced extra layout passes
+    /// mid-gesture — the structural suspect for the vertical jitter that
+    /// survived Run 34 (whose glide removal changed nothing, exonerating the
+    /// glide). At the standard card size the band keeps the Run 29 fallback
+    /// height — 580 pt, tall enough for a poster row with its heading and
+    /// captions, with air under shorter landscape rows; the hero zone takes
+    /// whatever of the screen is left. At larger card scales the band grows
+    /// linearly with the cards, clamped at 700 pt so an unusually tall row
+    /// can never squeeze the hero zone off the screen (a large-scale poster
+    /// row measured ~669 pt including its spacing, so the clamp holds it).
     private var currentBandHeight: CGFloat {
-        guard let focused = focusedRowIndex, let height = bandRowHeights[focused] else {
-            return Self.bandHeight
-        }
-        return min(max(height + Self.bandPeekAllowance, 360), 700)
-    }
-
-    /// Collects the band sections' probed heights (see `bandRowHeights`).
-    private struct BandRowHeightKey: PreferenceKey {
-        static var defaultValue: [Int: CGFloat] = [:]
-        static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
-            value.merge(nextValue()) { _, new in new }
-        }
-    }
-
-    /// A clear probe sized to a band section, reporting the section's height upward.
-    private func bandHeightProbe(_ idx: Int) -> some View {
-        GeometryReader { proxy in
-            Color.clear.preference(key: BandRowHeightKey.self, value: [idx: proxy.size.height])
-        }
+        let scale = dependencies.appearancePreferences.cardScale
+        guard scale > 1 else { return 580 }
+        return min(580 * scale, 700)
     }
 
     /// The card whose show a menu asked to wipe; the alert below confirms before anything is sent.
@@ -668,7 +645,6 @@ struct HomeView: View {
                         .padding(.bottom, 48)
                     }
                     .frame(height: focusInRows ? currentBandHeight : nil)
-                    .onPreferenceChange(BandRowHeightKey.self) { bandRowHeights = $0 }
                     .drivesShellBar()
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
@@ -823,7 +799,6 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
-            .background { bandHeightProbe(idx) }
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -882,7 +857,6 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
-            .background { bandHeightProbe(idx) }
 
         case .tags(let tagRow):
             TagRow(
@@ -898,7 +872,6 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
-            .background { bandHeightProbe(idx) }
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -926,8 +899,7 @@ struct HomeView: View {
                 .id(section.id)
                 .opacity(bandRowOpacity(idx))
                 .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
-                .background { bandHeightProbe(idx) }
-            }
+                }
 
         case .trakt(let row):
             TraktHomeRow(
@@ -949,7 +921,6 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
-            .background { bandHeightProbe(idx) }
 
         case .libraries(let libraries):
             LibraryRow(
@@ -969,7 +940,6 @@ struct HomeView: View {
             .id(section.id)
             .opacity(bandRowOpacity(idx))
             .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
-            .background { bandHeightProbe(idx) }
         }
         }
     }
