@@ -62,7 +62,6 @@ struct FocusHeroBackdrop: View {
         ZStack {
             ForEach(layers) { layer in
                 layerView(layer)
-                    .transition(.opacity)
             }
             bandGradient
                 .opacity(layers.isEmpty ? 0 : 1)
@@ -88,8 +87,9 @@ struct FocusHeroBackdrop: View {
     }
 
     /// One backdrop, twice: the ambient field and, for a real backdrop, the sharp art
-    /// feathered over its top right. Composited as one group so the crossfade fades the
-    /// finished blend, never its two halves separately.
+    /// feathered over its top right. Composited as one group so the blend swaps as one
+    /// finished picture, never its two halves separately. (Run 36: the swap cuts - the
+    /// layer carries no transition.)
     private func layerView(_ layer: Layer) -> some View {
         ZStack {
             Image(platformImage: layer.image)
@@ -295,14 +295,10 @@ struct FocusHeroInfo: View {
         Group {
             if let item, isActive {
                 infoBlock(for: item)
-                    .transition(.opacity)
             } else if let catalog, isActive {
                 catalogBlock(for: catalog)
-                    .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: item?.originKey)
-        .animation(.easeInOut(duration: 0.3), value: catalog?.id)
         .animation(.easeInOut(duration: 0.3), value: isActive)
         .animation(.easeInOut(duration: 0.3), value: infoScrimVisible)
         .allowsHitTesting(false)

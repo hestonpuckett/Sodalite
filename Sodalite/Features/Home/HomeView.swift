@@ -599,7 +599,7 @@ struct HomeView: View {
     /// has, with the first rows showing in the band beneath it as they always have; once
     /// focus moves into the rows, the banner fades out, the info block (logo, facts,
     /// overview, over the ambient backdrop) stands in the zone instead, every row but the
-    /// focused one fades out of the band, and the band scrolls the focused row to its top,
+    /// focused one is hidden in the band, and the band scrolls the focused row to its top,
     /// heading and all. The band is the page's own scroll view given a one-row window; the
     /// rows' focus and horizontal scrolling machinery is untouched, and their stack is a
     /// plain VStack here so the next row down is always mounted for the focus engine to
@@ -676,12 +676,12 @@ struct HomeView: View {
                         // The band shows one row: bring the newly focused one to the band's
                         // top, so its heading and cards sit in the band together instead of
                         // wherever the reveal scroll happened to leave them.
+                        // Run 36: the scrollTo is deliberately unanimated - the hop cuts
+                        // instead of gliding (see the Run 36 commit message).
                         guard let newValue else { return }
                         let sections = vm.orderedSections()
                         guard sections.indices.contains(newValue) else { return }
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            proxy.scrollTo(sections[newValue].id, anchor: .top)
-                        }
+                        proxy.scrollTo(sections[newValue].id, anchor: .top)
                     }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
@@ -753,9 +753,9 @@ struct HomeView: View {
     #endif
 
     /// Fork edit #8 rework: a Home row's opacity in the tvOS band — while the band is in
-    /// its hero shape, the focused row is visible and the rest fade out around it. (Runs
+    /// its hero shape, the focused row is visible and the rest are hidden around it. (Runs
     /// 26–28 also kept the row below visible, for the peek at the band's foot; Run 29
-    /// removed the peek for the chevron, so the row below fades with the rest.)
+    /// removed the peek for the chevron, so the row below is hidden with the rest.)
     /// `focusInRows` is only ever driven on tvOS, so off tvOS (and before focus first
     /// lands) this is always 1 and every row shows, exactly as it always has.
     private func bandRowOpacity(_ idx: Int) -> Double {
@@ -798,7 +798,6 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -856,7 +855,6 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
 
         case .tags(let tagRow):
             TagRow(
@@ -871,7 +869,6 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -898,7 +895,6 @@ struct HomeView: View {
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
                 .opacity(bandRowOpacity(idx))
-                .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
                 }
 
         case .trakt(let row):
@@ -920,7 +916,6 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
 
         case .libraries(let libraries):
             LibraryRow(
@@ -939,7 +934,6 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.3), value: bandRowOpacity(idx))
         }
         }
     }
