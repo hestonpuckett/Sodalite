@@ -90,7 +90,7 @@ struct HomeView: View {
     /// The tvOS band's fallback height: tall enough for the tallest row at the standard
     /// card size (a poster row runs ~490 pt with its heading and captions), with air under
     /// shorter landscape rows. The hero zone takes whatever of the screen is left. Used
-    /// until the focused row has been measured; `settledBandHeight` does the real work.
+    /// until the focused row has been measured; `currentBandHeight` does the real work.
     private static var bandHeight: CGFloat { 580 }
 
     /// What the band adds under the focused row: the 40 pt inter-row spacing alone, so the
@@ -114,31 +114,51 @@ struct HomeView: View {
     @State private var bandRowHeights: [Int: CGFloat] = [:]
 
     /// Fork edit #8 (Run 30): the row focus last actually held, as opposed to
-    /// `focusedRowIndex`, which passes through nil on every row-to-row hop. The band's
-    /// opacity, its chevron and its height chase this instead. Reading the raw focus
-    /// state, a hop flashed every row to full opacity for a beat — the opacity helper
-    /// returns 1 when no row is focused, and the band's scroll view is unclipped, so
-    /// the whole stack painted across the screen — and swung the band's height to the
-    /// incoming row's in the same transaction as the scroll that revealed it, two
-    /// eased motions over the same 0.35 s fighting over the row's on-screen position.
-    /// On the TV both read as the same fault: jitter while scrolling, posters washing
-    /// over the hero.
+    /// `focusedRowIndex`, which passes through nil on every row-to-row hop. The
+    /// band's opacity, its chevron and the hero lift read this — all render-only
+    /// reads, where the one-pass lag of a handler-written state costs nothing
+    /// but a beat of the outgoing row's fade (and reading the raw state instead
+    /// flashed every row to full opacity on the nil, the band's scroll view
+    /// being unclipped). What must NOT read it is the band's frame height:
+    /// Runs 30–31 drove that from handler-written state and broke the
+    /// down-press — see `currentBandHeight`.
     @State private var bandFocusIndex: Int?
 
-    /// The band height the layout actually wears. Run 30 moved it on a 300 ms timer
-    /// after focus rested, gliding 0.35 s — and on the TV that broke the next
-    /// down-press (Run 31): the glide resizes this frame and, through it, the hero
-    /// zone's complementary frame, so for ~650 ms after every landing the layout is
-    /// still moving when the viewer presses Down again, and the press is spent
-    /// against geometry in motion; only the second, later press, delivered once
-    /// everything is stable, moves focus. Since Run 31 the height is set to the
-    /// incoming row's target synchronously in the focus-change handler, unanimated
-    /// — final before the scroll that reveals the row begins, so the scroll still
-    /// runs against a fixed frame (Run 30's goal) and nothing moves afterwards.
-    /// `scheduleBandHeightSettle` survives only as the late-measurement correction.
-    /// Sits at the fallback height until focus first lands.
-    @State private var settledBandHeight: CGFloat = HomeView.bandHeight
-    @State private var bandHeightSettleTask: Task<Void, Never>?
+    /// The band height the layout wears, computed from the focus state during
+    /// the body pass itself — never written from a handler. Run 29 computed it
+    /// this way, from the raw focus state, and vertical moves landed on a
+    /// single press; its one fault was the 0.35 s glide `.animation(value:
+    /// focusedRowIndex)` put on the resize, which read as jitter. Run 30 turned
+    /// the height into @State moved by a 300 ms timer glide; Run 31 into @State
+    /// written synchronously in the focus-change handler, with a snap
+    /// correction behind it — and BOTH builds ate the first down-press of
+    /// every hop (Heston: 'hit the scroll button twice quickly'). The Run 32
+    /// trace: everything else on the vertical path — the scrollTo handler, the
+    /// scroll-to-top debounce, the rows' focus sections, the cards — is
+    /// byte-identical between the working Run 29 and the two broken builds.
+    /// The one structural change common to both broken builds is that the
+    /// band's frame height, and with it the hero zone's complementary height,
+    /// stopped being a function of the body pass and became state written from
+    /// onChange handlers — so a hop reached its final layout only in a SECOND
+    /// update pass, the focus change having already rendered with both frames
+    /// still sized for the outgoing row. The handler's resize then shifted the
+    /// just-focused card's on-screen position in the same beat the focus
+    /// engine was committing the move, and the move was nullified: the press
+    /// spent, focus unmoved. And the handler state the dead press left behind
+    /// — the incoming row's index and height, never reverted, the raw focus
+    /// state never having changed — is why the immediate second press landed:
+    /// its layout was already final in the first pass. So the height is
+    /// computed again, in the pass: from the raw focus state when it names a
+    /// row, falling back through the nil transient to the last row actually
+    /// held (whose handler write settled long before this hop, so it is not
+    /// part of the hop's passes), and it snaps — no glide keyed on the focus
+    /// state returns. What the trace proves is the two-pass structure and that
+    /// it arrived with Run 30; whether the engine's internals match this
+    /// account in every detail, only Heston's TV can confirm.
+    private var currentBandHeight: CGFloat {
+        guard let idx = focusedRowIndex ?? bandFocusIndex else { return Self.bandHeight }
+        return bandHeightTarget(for: idx)
+    }
 
     /// The band's height for a row: its measured height plus the peek allowance,
     /// clamped so an unusually tall or short row can never squeeze the hero zone off
@@ -146,25 +166,6 @@ struct HomeView: View {
     private func bandHeightTarget(for idx: Int) -> CGFloat {
         guard let height = bandRowHeights[idx] else { return Self.bandHeight }
         return min(max(height + Self.bandPeekAllowance, 360), 700)
-    }
-
-    /// The late-measurement correction (Run 31): when a row's first probe lands —
-    /// or a card-scale change in Settings re-measures it — while focus is resting
-    /// on that row, the band may still be wearing the fallback height the focus
-    /// handler had to use. Once the row has been measured and focus has rested on
-    /// it for 300 ms (the same hold `focusInRows` keeps on the way out), snap —
-    /// deliberately unanimated, the Run 30 glide being what ate the next press —
-    /// to the row's true target. A hop to another row cancels the pending
-    /// correction; the hop's own handler sets the height itself.
-    private func scheduleBandHeightSettle(for idx: Int) {
-        bandHeightSettleTask?.cancel()
-        bandHeightSettleTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            let target = bandHeightTarget(for: idx)
-            guard target != settledBandHeight else { return }
-            settledBandHeight = target
-        }
     }
 
     /// Collects the band sections' probed heights (see `bandRowHeights`).
@@ -706,7 +707,7 @@ struct HomeView: View {
                             .offset(y: -heroInfoLift(vm: vm))
                             .animation(.easeInOut(duration: 0.3), value: heroInfoLift(vm: vm))
                     }
-                    .frame(height: focusInRows ? max(0, geo.size.height - settledBandHeight) : nil)
+                    .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
 
                     ScrollView(.vertical, showsIndicators: false) {
                         // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
@@ -717,18 +718,8 @@ struct HomeView: View {
                         .padding(.top, 12)
                         .padding(.bottom, 48)
                     }
-                    .frame(height: focusInRows ? settledBandHeight : nil)
-                    .onPreferenceChange(BandRowHeightKey.self) { heights in
-                        bandRowHeights = heights
-                        // A measurement landing for the row focus is resting on —
-                        // its first probe, or a card-scale change made in Settings —
-                        // re-settles the band to the row's true height. Mid-hop the
-                        // raw focus state disagrees with the band's memory, which is
-                        // what keeps this from firing while scrolling.
-                        if let settled = bandFocusIndex, focusedRowIndex == settled {
-                            scheduleBandHeightSettle(for: settled)
-                        }
-                    }
+                    .frame(height: focusInRows ? currentBandHeight : nil)
+                    .onPreferenceChange(BandRowHeightKey.self) { bandRowHeights = $0 }
                     .drivesShellBar()
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
@@ -769,30 +760,21 @@ struct HomeView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
-                // No animation keyed on `focusedRowIndex` any more (Run 30): it used
-                // to glide the band height's follow-the-row resize, which put that
-                // resize in the same transaction as the scroll revealing the row —
-                // the jitter. Run 30 moved the resize to a settle after focus
-                // rested; Run 31 moves it back into the focus change itself, but
-                // unanimated — see `settledBandHeight` for why both animated
-                // variants cost a press or a judder.
+                // No animation keyed on `focusedRowIndex`, and no layout state
+                // written from this handler (Run 32): Run 29's glide on the
+                // resize was the jitter, and Runs 30–31's handler-written band
+                // height — timer-driven, then synchronous — was the eaten
+                // down-press. The height is computed in the body pass again
+                // (see `currentBandHeight`); all this handler still feeds is
+                // the band's focus memory, which only render-only reads
+                // (opacity, the chevron, the hero lift) consume.
                 .onChange(of: focusedRowIndex) { _, newValue in
                     // Fork edit #8 (Run 30): feed the band's focus memory. Only a
                     // row actually landed on counts — the nil a hop passes
                     // through, and the nil of focus leaving for the tab bar, both
                     // leave the band's shape untouched.
-                    // Run 31: the band also takes the incoming row's height HERE,
-                    // synchronously and unanimated, cancelling any pending
-                    // late-measurement correction. The frame the scroll below
-                    // animates against is therefore already final, and no layout
-                    // motion follows the landing for the next press to be spent
-                    // against — Run 30's deferred glide (300 ms hold + 0.35 s
-                    // ease) kept both frames resizing for ~650 ms after every
-                    // landing and ate the first down-press whole.
                     guard let newValue else { return }
                     bandFocusIndex = newValue
-                    bandHeightSettleTask?.cancel()
-                    settledBandHeight = bandHeightTarget(for: newValue)
                 }
                 .onChange(of: focusedRowIndex) { _, newValue in
                     focusInRowsTask?.cancel()

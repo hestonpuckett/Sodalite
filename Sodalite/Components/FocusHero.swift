@@ -265,11 +265,12 @@ struct FocusHeroInfo: View {
     /// The same latch for a Trakt entry's logo.
     @State private var catalogLogoFailedFor: String?
     /// Fork edit #8 (Run 31): whether the frosted dark panel stands behind this
-    /// block — set by `settleScrim` when the settled backdrop proves bright in the
-    /// region behind the block, so the white text stops washing out on a white
-    /// backdrop (Heston's Cheaper by the Dozen photo: the overview all but
-    /// invisible over the fanart). Dark backdrops keep the clean no-panel look
-    /// the hero has always had.
+    /// block's facts group — set by `settleScrim` when the settled backdrop
+    /// proves bright in the region behind the block, so the white text stops
+    /// washing out on a white backdrop (Heston's Cheaper by the Dozen photo:
+    /// the overview all but invisible over the fanart). Dark backdrops keep
+    /// the clean no-panel look the hero has always had. Run 32 rescoped the
+    /// panel to the facts group alone (see `scrimPanel`).
     @State private var infoScrimVisible = false
 
     /// The overview the block shows for `item`: the payload's own now that the row
@@ -300,7 +301,6 @@ struct FocusHeroInfo: View {
                     .transition(.opacity)
             }
         }
-        .background { scrimPanel }
         .animation(.easeInOut(duration: 0.3), value: item?.originKey)
         .animation(.easeInOut(duration: 0.3), value: catalog?.id)
         .animation(.easeInOut(duration: 0.3), value: isActive)
@@ -344,12 +344,27 @@ struct FocusHeroInfo: View {
         return "none"
     }
 
-    /// The frosted dark panel behind the block (Run 31): a dark-tinted material
-    /// rounded rect, outset past the block's edges so the text keeps its exact
-    /// position whether the panel stands or not. The material blurs the backdrop
+    /// The frosted dark panel (Run 31; rescoped Run 32): a dark-tinted material
+    /// rounded rect standing behind the block's FACTS GROUP only — the facts
+    /// line and the overview, never the title logo (Heston's Run 31
+    /// correction: the logo reads fine on a bright field; it is the small
+    /// white text that washes out). It is the facts group's own background, so
+    /// it hugs that group's frame — as wide as the widest facts line or the
+    /// overview's text block, never stretching toward the screen's right side
+    /// the way the whole-block panel did (the logo slot's full-width frame
+    /// used to set the old panel's width). The material blurs the backdrop
     /// behind it — the frost — and the black wash is what guarantees the white
-    /// text its contrast on a near-white field. It crossfades on the block's own
-    /// 0.3 s clock (see the animation keyed on `infoScrimVisible` in the body).
+    /// text its contrast on a near-white field. It crossfades on the block's
+    /// own 0.3 s clock (see the animation keyed on `infoScrimVisible` in the
+    /// body). The outset is 26 pt on the top and sides and a shorter 18 pt at
+    /// the bottom, and the bottom is the edge that matters for the band: the
+    /// facts group is the block's lowest element, the block is centred in
+    /// Home's hero zone and only ever offset UP (the large-card lift), and the
+    /// tightest geometry — a poster row at the standard scale, the tallest
+    /// block (logo, episode line, facts, three overview lines) — still leaves
+    /// the panel's foot ~85 pt above the band's top and its row titles; at the
+    /// 1.3 scale the lift banks ~75 pt more. In the library grid the hero slot
+    /// is fixed and clipped, so the panel cannot reach the cards there either.
     private var scrimPanel: some View {
         RoundedRectangle(cornerRadius: 26, style: .continuous)
             .fill(.ultraThinMaterial)
@@ -357,14 +372,18 @@ struct FocusHeroInfo: View {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .fill(Color.black.opacity(0.30))
             }
-            .padding(-26)
+            .padding(EdgeInsets(top: -26, leading: -26, bottom: -18, trailing: -26))
             .opacity(infoScrimVisible && isActive && (item != nil || catalog != nil) ? 1 : 0)
     }
 
-    /// The mean-luminance line (Run 31): above it, the backdrop region behind
-    /// the block counts as bright and the scrim stands. Ordinary backdrops sit
-    /// far below it; a white fanart field sits far above.
-    private static var scrimLuminanceThreshold: Double { 0.6 }
+    /// The mean-luminance line (Run 31; raised Run 32): above it, the backdrop
+    /// region behind the block counts as bright and the scrim stands. Run 31's
+    /// 0.6 line caught backdrops that were merely brightish — Heston saw the
+    /// panel standing where the text read fine without it — so the line now
+    /// sits at 0.75: only a genuinely bright, near-white field earns the
+    /// panel. Ordinary backdrops sit far below it; a white fanart field sits
+    /// far above.
+    private static var scrimLuminanceThreshold: Double { 0.75 }
 
     /// Debounced scrim settle (Run 31), on the backdrop's own clock: 350 ms of
     /// stillness, then judge the SAME image the backdrop settled on — resolved
@@ -435,21 +454,28 @@ struct FocusHeroInfo: View {
         let policy = dependencies.spoilerPolicy(userID: appState.activeUser?.id)
         return VStack(alignment: .leading, spacing: 14) {
             logoOrTitle(for: item, policy: policy)
-            if let subLine = subLine(for: item, policy: policy) {
-                Text(subLine)
-                    .font(.title3)
-                    .fontWeight(.semibold)
+            // The facts group (Run 32): the episode line, the metadata row and
+            // the overview in their own stack, the scrim's whole remit — the
+            // logo stands above it, outside the panel, and the panel takes
+            // this group's own width rather than the block's.
+            VStack(alignment: .leading, spacing: 14) {
+                if let subLine = subLine(for: item, policy: policy) {
+                    Text(subLine)
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                }
+                ItemMetadataRow(item: item, extras: metaExtras(for: item),
+                                badges: qualityBadges(for: item))
+                if let overview = overviewText(for: item), !overview.isEmpty,
+                   !policy.isHidden(item, surface: .text) {
+                    Text(overview)
+                        .font(.body)
+                        .foregroundStyle(.primary.opacity(0.92))
+                        .lineLimit(3)
+                        .frame(maxWidth: 780, alignment: .leading)
+                }
             }
-            ItemMetadataRow(item: item, extras: metaExtras(for: item),
-                            badges: qualityBadges(for: item))
-            if let overview = overviewText(for: item), !overview.isEmpty,
-               !policy.isHidden(item, surface: .text) {
-                Text(overview)
-                    .font(.body)
-                    .foregroundStyle(.primary.opacity(0.92))
-                    .lineLimit(3)
-                    .frame(maxWidth: 780, alignment: .leading)
-            }
+            .background { scrimPanel }
         }
     }
 
@@ -572,17 +598,26 @@ struct FocusHeroInfo: View {
     private func catalogBlock(for entry: TraktListItem) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             catalogLogoOrTitle(for: entry)
-            if let line = catalogMetaLine(for: entry) {
-                Text(line)
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-            }
-            if let overview = entry.overview, !overview.isEmpty {
-                Text(overview)
-                    .font(.body)
-                    .foregroundStyle(.primary.opacity(0.92))
-                    .lineLimit(3)
-                    .frame(maxWidth: 780, alignment: .leading)
+            // The facts group (Run 32), in the library block's shape: the
+            // facts line and the overview carry the scrim between them, the
+            // logo outside it. An entry carrying neither has no group — and
+            // no empty panel standing where its facts would be.
+            if catalogMetaLine(for: entry) != nil || !(entry.overview ?? "").isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let line = catalogMetaLine(for: entry) {
+                        Text(line)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                    }
+                    if let overview = entry.overview, !overview.isEmpty {
+                        Text(overview)
+                            .font(.body)
+                            .foregroundStyle(.primary.opacity(0.92))
+                            .lineLimit(3)
+                            .frame(maxWidth: 780, alignment: .leading)
+                    }
+                }
+                .background { scrimPanel }
             }
         }
     }
