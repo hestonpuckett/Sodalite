@@ -628,7 +628,16 @@ struct HomeView: View {
     /// plain VStack here so the next row down is always mounted for the focus engine to
     /// land on. iOS keeps the single scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
-        ScrollViewReader { proxy in
+        // Fork edit #8 (Run 34): the hero info lift for large posters, computed
+        // here in the body pass from the standing card-scale preference — no
+        // state, nothing written from a focus handler (the Run 30–32 lesson:
+        // handler-written layout state is what ate vertical presses). At the
+        // standard scale the lift is 0; at the large scale (1.3) it is the
+        // 75 pt Heston accepted in Run 31, raising the info block clear of the
+        // taller cards below. Applied below as a pure `.offset`, which is
+        // visual only: it moves no band geometry and resizes nothing.
+        let heroInfoLift = max(0, (dependencies.appearancePreferences.cardScale - 1) / 0.3) * 75
+        return ScrollViewReader { proxy in
             GeometryReader { geo in
                 VStack(spacing: 0) {
                     ZStack {
@@ -645,6 +654,7 @@ struct HomeView: View {
                                       isActive: focusInRows)
                             .padding(.leading, 48)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .offset(y: -heroInfoLift)
                     }
                     .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
 
@@ -699,9 +709,6 @@ struct HomeView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
-                // The band's height follows the focused row (see `currentBandHeight`);
-                // glide the resize instead of snapping the hero zone between rows.
-                .animation(.easeInOut(duration: 0.35), value: focusedRowIndex)
                 .onChange(of: focusedRowIndex) { _, newValue in
                     focusInRowsTask?.cancel()
                     if newValue != nil {
