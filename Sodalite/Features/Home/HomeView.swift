@@ -194,9 +194,21 @@ struct HomeView: View {
             // the backdrop alone lets the ambient art paint edge to edge while the rows
             // themselves keep their overscan-safe insets.
             .background {
+                #if os(tvOS)
+                // Run 40 hero-off bisect: the focus backdrop is unrouted on tvOS
+                // together with `tvContentView` (see `contentView`), so the
+                // standard page gets no hero layer at all — the sections still
+                // report focus into `browseFocusItem`, so without this gate the
+                // backdrop would paint behind the standard page. The library
+                // grids keep their own backdrop mount in FilteredGridView,
+                // untouched. iOS keeps the mount below byte for byte (the view
+                // renders nothing off tvOS, as the note above says).
+                Color.clear
+                #else
                 FocusHeroBackdrop(item: browseFocusItem, catalog: browseFocusCatalog,
                                   artworkURL: browseFocusArtwork)
                     .ignoresSafeArea()
+                #endif
             }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
             // art reaches back under it (SidebarShell.fullBleedTabs). Starting at the screen edge
@@ -572,10 +584,18 @@ struct HomeView: View {
         )
     }
 
+    /// Run 40 hero-off bisect: tvOS takes the same standard scrolling page as
+    /// every other platform. The edit #8 hero layout (`tvContentView`) and the
+    /// FocusHeroBackdrop mount in `body` are unrouted on tvOS, NOT deleted —
+    /// the hero code below stands intact, so re-enabling it is a routing
+    /// change. Six builds (30, 34, 35, 36, 38, 39) failed to cure the tvOS
+    /// Home scroll jitter by varying the hero from inside; this build decides
+    /// whether the jitter lives in the hero at all. Verdict logic: if this
+    /// page scrolls smooth, the bug is inside edit #8 and gets bisected within
+    /// it (backdrop compositing vs the eager all-rows band); if it still
+    /// jitters, the cause is outside the hero entirely. iOS renders exactly
+    /// what it rendered before — this was already its layout.
     private func contentView(vm: HomeViewModel) -> some View {
-        #if os(tvOS)
-        tvContentView(vm: vm)
-        #else
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
@@ -589,7 +609,6 @@ struct HomeView: View {
             .drivesShellBar()
             .scrollsUnderShellChrome()
         }
-        #endif
     }
 
     #if os(tvOS)
