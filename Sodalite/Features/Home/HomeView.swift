@@ -672,27 +672,17 @@ struct HomeView: View {
                             }
                         }
                     }
-                    .onChange(of: focusedRowIndex) { _, newValue in
-                        // The band shows one row: bring the newly focused one to the band's
-                        // top, so its heading and cards sit in the band together instead of
-                        // wherever the reveal scroll happened to leave them.
-                        // Run 38: the scrollTo glides on the hop's one shared clock
-                        // (easeInOut, 0.35) - the clock every focus-driven
-                        // transition now shares. Runs 29-35 ran them on mismatched,
-                        // staggered clocks (0.3 crossfades here, a 0.45 backdrop
-                        // fade starting only after its settle there), so the stack
-                        // never settled between presses: the jitter in Heston's
-                        // video. Run 36's answer - removing the fades outright -
-                        // was rejected on device ("way worse"); Run 37 restored
-                        // this glide alone; Run 38 restores the fades onto this
-                        // same clock instead of removing them.
-                        guard let newValue else { return }
-                        let sections = vm.orderedSections()
-                        guard sections.indices.contains(newValue) else { return }
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            proxy.scrollTo(sections[newValue].id, anchor: .top)
-                        }
-                    }
+                    // Run 39 (experiment): NO manual scroll-to-row handler here.
+                    // Every build through Run 38 fired proxy.scrollTo on each
+                    // focus change while tvOS's focus system was scrolling this
+                    // same ScrollView to keep the focused card visible - two
+                    // scrolling authorities on one gesture, and the one per-hop
+                    // mechanism none of the five failed jitter builds (30, 34,
+                    // 35, 36, 38) ever varied. It is removed for this build:
+                    // the system's focus scrolling alone positions the band.
+                    // If the jitter dies, the double-scroll was the cause; if
+                    // it persists, the cause is in focus/card rendering, not
+                    // scrolling.
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
                 .onChange(of: focusedRowIndex) { _, newValue in
