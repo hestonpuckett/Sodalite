@@ -676,12 +676,17 @@ struct HomeView: View {
                         // The band shows one row: bring the newly focused one to the band's
                         // top, so its heading and cards sit in the band together instead of
                         // wherever the reveal scroll happened to leave them.
-                        // Run 36: the scrollTo is deliberately unanimated - the hop cuts
-                        // instead of gliding (see the Run 36 commit message).
+                        // Run 37: the scrollTo glides again - Run 36's instant scrollTo
+                        // made hops harsh on device ("way worse, not smooth at all"),
+                        // so the glide returns as the hop's ONLY animation; every
+                        // crossfade removed in Run 36 stays removed, so one press
+                        // produces one motion and no double-exposure.
                         guard let newValue else { return }
                         let sections = vm.orderedSections()
                         guard sections.indices.contains(newValue) else { return }
-                        proxy.scrollTo(sections[newValue].id, anchor: .top)
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            proxy.scrollTo(sections[newValue].id, anchor: .top)
+                        }
                     }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
