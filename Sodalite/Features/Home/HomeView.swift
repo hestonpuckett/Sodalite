@@ -752,27 +752,6 @@ struct HomeView: View {
                             }
                         }
                     }
-                    .onChange(of: focusedRowIndex) { _, newValue in
-                        // The band shows one row: bring the newly focused one to the band's
-                        // top, so its heading and cards sit in the band together instead of
-                        // wherever the reveal scroll happened to leave them.
-                        // Run 38: the scrollTo glides on the hop's one shared clock
-                        // (easeInOut, 0.35) - the clock every focus-driven
-                        // transition now shares. Runs 29-35 ran them on mismatched,
-                        // staggered clocks (0.3 crossfades here, a 0.45 backdrop
-                        // fade starting only after its settle there), so the stack
-                        // never settled between presses: the jitter in Heston's
-                        // video. Run 36's answer - removing the fades outright -
-                        // was rejected on device ("way worse"); Run 37 restored
-                        // this glide alone; Run 38 restores the fades onto this
-                        // same clock instead of removing them.
-                        guard let newValue else { return }
-                        let sections = vm.orderedSections()
-                        guard sections.indices.contains(newValue) else { return }
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            bandScrollPosition.scrollTo(id: sections[newValue].id, anchor: .top)
-                        }
-                    }
                 }
                 .animation(.easeInOut(duration: 0.35), value: focusInRows)
                 .onChange(of: focusedRowIndex) { _, newValue in
