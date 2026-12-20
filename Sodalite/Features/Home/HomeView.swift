@@ -56,6 +56,31 @@ struct HomeView: View {
     /// tiles have no title to describe, so no info block stands over their art.
     @State private var browseFocusArtwork: URL?
 
+    /// Fork edit #8 (Run 43, frozen-hero bisect): a pinned snapshot of the three
+    /// browse-focus values above, captured once — on the first entry into the rows
+    /// that finds any of them set — and never updated again. On tvOS the two hero
+    /// views (the backdrop in the body, the info block in the hero zone) are fed
+    /// THIS pin instead of the live values, so every per-hop workload keyed off
+    /// their input stands still for the whole browse: the backdrop's settle task,
+    /// the info block's detail fetch and scrim settle, and the originKey-keyed
+    /// info animations each run exactly once, for the pinned title. Runs 40–42
+    /// isolated the tvOS scroll jitter to inside this hero and cleared the
+    /// backdrop (41) and the band's row crossfades (42), but the hero zone's own
+    /// per-hop churn — the browse-focus writes, both settle tasks, the detail
+    /// fetch, the info animations — ran unchanged in every jittering build; this
+    /// run freezes all of it at once. HARD CONSTRAINT (the Run 33 lesson): the
+    /// pin feeds hero CONTENT only. It never feeds band geometry — not
+    /// `currentBandHeight`, not `bandSectionHeight` or the fade mask, not the
+    /// scrollTo handler — all of which keep reading the live focus state exactly
+    /// as in Run 42, so the band behaves identically to Run 42. Verdict: if this
+    /// build scrolls smooth, the hero churn is the culprit (fix direction: the
+    /// hero updates only once focus rests); if it still jitters, the band
+    /// structure itself is (fix direction: the band rebuilt as a plain list
+    /// window, Run 42's mask keeping the no-peek requirement).
+    @State private var heroPinItem: JellyfinItem?
+    @State private var heroPinCatalog: TraktListItem?
+    @State private var heroPinArtwork: URL?
+
     /// A title card took focus: its hero stands, and the catalog/artwork heroes clear.
     private func noteBrowseFocus(_ item: JellyfinItem) {
         browseFocusItem = item
@@ -203,8 +228,13 @@ struct HomeView: View {
                 // the band itself; see `tvContentView`. The library grids
                 // keep their own backdrop mount in FilteredGridView,
                 // untouched.
-                FocusHeroBackdrop(item: browseFocusItem, catalog: browseFocusCatalog,
-                                  artworkURL: browseFocusArtwork)
+                // Run 43: the backdrop is fed the pinned hero snapshot
+                // (`heroPinItem`), not the live browse focus — its settle task
+                // runs once, for the pinned title, and never again while the
+                // rows scroll. This view renders nothing off tvOS, so the
+                // substitution changes nothing on iOS.
+                FocusHeroBackdrop(item: heroPinItem, catalog: heroPinCatalog,
+                                  artworkURL: heroPinArtwork)
                     .ignoresSafeArea()
             }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
@@ -652,7 +682,11 @@ struct HomeView: View {
                         // (proven on device in Run 26: the band took its hero shape
                         // while this block, then gated on its own pair of debounced
                         // states inside the carousel's ZStack, never painted).
-                        FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
+                        // Run 43: fed the pinned hero snapshot (`heroPinItem`),
+                        // not the live browse focus — its detail fetch, scrim
+                        // settle and originKey-keyed animations run once, for
+                        // the pinned title, and never again while scrolling.
+                        FocusHeroInfo(item: heroPinItem, catalog: heroPinCatalog,
                                       isActive: focusInRows)
                             .padding(.leading, 48)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -729,6 +763,18 @@ struct HomeView: View {
                     focusInRowsTask?.cancel()
                     if newValue != nil {
                         focusInRows = true
+                        // Run 43 freeze capture: the first entry into the rows that
+                        // finds a browse-focus value set pins the hero to it (see
+                        // `heroPinItem`). Focus reports and this row-index change
+                        // can arrive in either order, so an all-nil triple leaves
+                        // the pin empty and the next hop captures instead. Content
+                        // state only — nothing in the band's layout pass reads it.
+                        if heroPinItem == nil, heroPinCatalog == nil, heroPinArtwork == nil,
+                           browseFocusItem != nil || browseFocusCatalog != nil || browseFocusArtwork != nil {
+                            heroPinItem = browseFocusItem
+                            heroPinCatalog = browseFocusCatalog
+                            heroPinArtwork = browseFocusArtwork
+                        }
                     } else {
                         focusInRowsTask = Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(300))
