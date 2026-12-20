@@ -656,9 +656,17 @@ struct HomeView: View {
     /// hides the rows below it (Run 42 — the rows themselves all render at full
     /// opacity; the crossfade that used to hide them double-exposed them against
     /// the scroll, see `bandFadeMask`). The band is the page's own scroll view given a one-row window; the
-    /// rows' focus and horizontal scrolling machinery is untouched, and their stack is a
-    /// plain VStack here so the next row down is always mounted for the focus engine to
-    /// land on. iOS keeps the single scrolling page above, byte for byte.
+    /// rows' focus and horizontal scrolling machinery is untouched. Their stack was a
+    /// plain VStack through Run 43 — deliberately, so the next row down is always
+    /// mounted for the focus engine to land on. Run 44 makes it a LazyVStack as a
+    /// one-variable test: with the hero zone fully exonerated by Run 43's freeze,
+    /// the eager stack (every row mounted and compositing at all times) is the last
+    /// unvaried structural difference from the standard page, which scrolls smooth
+    /// with a lazy stack. The risk under test is the flip side of that old choice —
+    /// a not-yet-realized row gives the focus engine nothing to land on and the
+    /// band's scrollTo a missing id, which would read as an eaten press; the device
+    /// verdict checks single-press integrity first, then smoothness. iOS keeps the
+    /// single scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
         // Fork edit #8 (Run 34): the hero info lift for large posters, computed
         // here in the body pass from the standing card-scale preference — no
@@ -697,7 +705,7 @@ struct HomeView: View {
                     ScrollView(.vertical, showsIndicators: false) {
                         // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
                         Color.clear.frame(height: 0).id("top")
-                        VStack(alignment: .leading, spacing: 40) {
+                        LazyVStack(alignment: .leading, spacing: 40) {
                             homeSections(vm: vm)
                         }
                         .padding(.top, 12)
