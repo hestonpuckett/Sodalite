@@ -152,7 +152,7 @@ struct FocusHeroBackdrop: View {
         )
     }
 
-    /// Debounced settle: 350 ms of stillness before anything loads, so a fast scroll across a
+    /// Debounced settle: 650 ms of stillness before anything loads, so a fast scroll across a
     /// row costs no requests. The `.task(id:)` cancellation does the debouncing — every focus
     /// move restarts this task and kills the previous one wherever it had got to.
     /// Run 31 raised the hold from 200 ms: at 200 ms the pauses in ordinary left-right
@@ -161,8 +161,14 @@ struct FocusHeroBackdrop: View {
     /// compositing groups for 0.45 s, plus the prefetch and decode — against the card
     /// focus and scroll animations, and the row hitched. At 350 ms the backdrop only
     /// repaints once focus has genuinely rested; at rest nothing changes.
+    /// Run 50 raised the hold from 350 ms to 650 ms as a fade-timing test: Run 49
+    /// removed the band's manual scroll pin and the scroll jitter went with it, but
+    /// a small unsmoothness remained at the very end of the scroll transition, and
+    /// at 350 ms the crossfade's opening frames land exactly as the ~0.35 s glide
+    /// ends. At 650 ms the fade runs ~650–1000 ms, clear of the glide. The scrim
+    /// settle below shares this clock and moved with it.
     private func settle() async {
-        try? await Task.sleep(for: .milliseconds(350))
+        try? await Task.sleep(for: .milliseconds(650))
         guard !Task.isCancelled else { return }
         let key = settleKey
         // Resolve the focused source's art: a real backdrop paints the sharp layer over
@@ -389,17 +395,20 @@ struct FocusHeroInfo: View {
     /// backdrops sit far below it; a white fanart field sits far above.
     private static var scrimLuminanceThreshold: Double { 0.68 }
 
-    /// Debounced scrim settle (Run 31), on the backdrop's own clock: 350 ms of
+    /// Debounced scrim settle (Run 31), on the backdrop's own clock: 650 ms of
     /// stillness, then judge the SAME image the backdrop settled on — resolved
     /// the same way it resolves it, and read out of the shared cache the
     /// backdrop's settle warms (a short wait covers its prefetch still being in
     /// flight). The verdict replaces the standing one only when it lands, so a
     /// bright-to-bright hop never blinks the panel; a failed read leaves the
     /// standing verdict alone, the way the backdrop keeps its previous layer.
+    /// Run 50: the shared hold rose from 350 ms to 650 ms — this clock moves
+    /// with the backdrop's, never separately, or the verdict could fire at the
+    /// glide's end against an image the delayed backdrop has not loaded yet.
     private func settleScrim() async {
         let key = scrimSettleKey
         guard key != "none" else { infoScrimVisible = false; return }
-        try? await Task.sleep(for: .milliseconds(350))
+        try? await Task.sleep(for: .milliseconds(650))
         guard !Task.isCancelled, scrimSettleKey == key else { return }
         let service = dependencies.jellyfinImageService
         let url: URL?
