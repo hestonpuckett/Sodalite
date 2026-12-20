@@ -364,15 +364,22 @@ struct FocusHeroInfo: View {
     /// behind it — the frost — and the black wash is what guarantees the white
     /// text its contrast on a near-white field. It crossfades on the block's
     /// own 0.3 s clock (see the animation keyed on `infoScrimVisible` in the
-    /// body). The outset is 26 pt on the top and sides and a shorter 18 pt at
-    /// the bottom, and the bottom is the edge that matters for the band: the
-    /// facts group is the block's lowest element, the block is centred in
-    /// Home's hero zone and only ever offset UP (the large-card lift), and the
-    /// tightest geometry — a poster row at the standard scale, the tallest
-    /// block (logo, episode line, facts, three overview lines) — still leaves
-    /// the panel's foot ~85 pt above the band's top and its row titles; at the
-    /// 1.3 scale the lift banks ~75 pt more. In the library grid the hero slot
-    /// is fixed and clipped, so the panel cannot reach the cards there either.
+    /// body). The outset is 20 pt at the top, 26 pt on the sides and a shorter
+    /// 18 pt at the bottom. The top outset works against the blocks' outer
+    /// logo-to-facts spacing (32 since Run 51): the panel's top edge now
+    /// clears the logo slot's bottom by 12 pt — before Run 51 the pair was
+    /// spacing 14 against a −26 outset, so the panel reached 12 pt INTO the
+    /// logo's strip, masked only by the logos' own transparent bottom
+    /// margins (Heston's Snoopy photo, where the panel all but touched the
+    /// lettering). The bottom is the edge that matters for the band: the
+    /// facts group is the block's lowest element, and since Run 51 the block
+    /// is top-anchored in Home's hero zone at a fixed 24 pt top margin, so
+    /// the tightest geometry — an episode hero at the 1.3 scale, the tallest
+    /// block (logo, episode line, facts, three overview lines, ~312 pt after
+    /// Run 51's spacing growth) — leaves the panel's foot ~26 pt above the
+    /// band's top; at the standard scale the foot clears by ~146 pt. In the
+    /// library grid the hero slot is fixed and clipped, so the panel cannot
+    /// reach the cards there either.
     private var scrimPanel: some View {
         RoundedRectangle(cornerRadius: 26, style: .continuous)
             .fill(.ultraThinMaterial)
@@ -380,7 +387,7 @@ struct FocusHeroInfo: View {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .fill(Color.black.opacity(0.30))
             }
-            .padding(EdgeInsets(top: -26, leading: -26, bottom: -18, trailing: -26))
+            .padding(EdgeInsets(top: -20, leading: -26, bottom: -18, trailing: -26))
             .opacity(infoScrimVisible && isActive && (item != nil || catalog != nil) ? 1 : 0)
     }
 
@@ -465,7 +472,10 @@ struct FocusHeroInfo: View {
 
     private func infoBlock(for item: JellyfinItem) -> some View {
         let policy = dependencies.spoilerPolicy(userID: appState.activeUser?.id)
-        return VStack(alignment: .leading, spacing: 14) {
+        // Run 51: the OUTER spacing is 32, not the facts group's 14 — against
+        // the scrim's −20 top outset it leaves the panel's top edge 12 pt
+        // clear of the logo slot's bottom (see `scrimPanel`).
+        return VStack(alignment: .leading, spacing: 32) {
             logoOrTitle(for: item, policy: policy)
             // The facts group (Run 32): the episode line, the metadata row and
             // the overview in their own stack, the scrim's whole remit — the
@@ -609,7 +619,9 @@ struct FocusHeroInfo: View {
     /// the entry does not carry are simply left out. No quality chips: the entry is a
     /// title Heston does not own, so there is no copy to describe.
     private func catalogBlock(for entry: TraktListItem) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // Run 51: outer spacing 32, matching the library block — the same
+        // logo-to-panel clearance (see `scrimPanel`).
+        VStack(alignment: .leading, spacing: 32) {
             catalogLogoOrTitle(for: entry)
             // The facts group (Run 32), in the library block's shape: the
             // facts line and the overview carry the scrim between them, the

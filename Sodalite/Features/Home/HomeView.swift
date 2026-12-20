@@ -676,15 +676,22 @@ struct HomeView: View {
     /// and everything else are Run 46's, untouched. iOS keeps the single
     /// scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
-        // Fork edit #8 (Run 34): the hero info lift for large posters, computed
-        // here in the body pass from the standing card-scale preference — no
-        // state, nothing written from a focus handler (the Run 30–32 lesson:
-        // handler-written layout state is what ate vertical presses). At the
-        // standard scale the lift is 0; at the large scale (1.3) it is the
-        // 75 pt Heston accepted in Run 31, raising the info block clear of the
-        // taller cards below. Applied below as a pure `.offset`, which is
-        // visual only: it moves no band geometry and resizes nothing.
-        let heroInfoLift = max(0, (dependencies.appearancePreferences.cardScale - 1) / 0.3) * 75
+        // Fork edit #8 (Run 51): the hero info block is TOP-ANCHORED in its
+        // zone — a fixed 24 pt top margin at every card scale, applied at the
+        // mount below. Runs 34–50 centred the block vertically and then
+        // lifted it (the Run 34 lift: 75 pt at the 1.3 card scale, computed
+        // in the body pass from the standing preference). At 1.3 the band
+        // grows to 700 and the zone shrinks to ~380 while the block stands
+        // ~312, so centring left a ~43 pt margin and the lift pushed the
+        // block ~32 pt PAST the zone's top edge — Heston's photo of the
+        // title hard against the screen top. The anchor folds the lift in:
+        // the raised position it was reaching for is now simply where the
+        // block starts, the same at both scales, with no scale-dependent
+        // arithmetic left to go negative — and still pure body-pass
+        // geometry: no state, nothing written from a focus handler (the
+        // Run 30–32 lesson stands). Panel foot at 1.3: 24 + ~312 + 18
+        // bottom outset ≈ 354 against the 380 zone, ~26 pt clear of the
+        // band; at the standard scale the foot clears by ~146 pt.
         return ScrollViewReader { proxy in
             GeometryReader { geo in
                 VStack(spacing: 0) {
@@ -701,8 +708,8 @@ struct HomeView: View {
                         FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
                                       isActive: focusInRows)
                             .padding(.leading, 48)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                            .offset(y: -heroInfoLift)
+                            .padding(.top, 24)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
 
