@@ -56,31 +56,6 @@ struct HomeView: View {
     /// tiles have no title to describe, so no info block stands over their art.
     @State private var browseFocusArtwork: URL?
 
-    /// Fork edit #8 (Run 43, frozen-hero bisect): a pinned snapshot of the three
-    /// browse-focus values above, captured once — on the first entry into the rows
-    /// that finds any of them set — and never updated again. On tvOS the two hero
-    /// views (the backdrop in the body, the info block in the hero zone) are fed
-    /// THIS pin instead of the live values, so every per-hop workload keyed off
-    /// their input stands still for the whole browse: the backdrop's settle task,
-    /// the info block's detail fetch and scrim settle, and the originKey-keyed
-    /// info animations each run exactly once, for the pinned title. Runs 40–42
-    /// isolated the tvOS scroll jitter to inside this hero and cleared the
-    /// backdrop (41) and the band's row crossfades (42), but the hero zone's own
-    /// per-hop churn — the browse-focus writes, both settle tasks, the detail
-    /// fetch, the info animations — ran unchanged in every jittering build; this
-    /// run freezes all of it at once. HARD CONSTRAINT (the Run 33 lesson): the
-    /// pin feeds hero CONTENT only. It never feeds band geometry — not
-    /// `currentBandHeight`, not `bandSectionHeight` or the fade mask, not the
-    /// scrollTo handler — all of which keep reading the live focus state exactly
-    /// as in Run 42, so the band behaves identically to Run 42. Verdict: if this
-    /// build scrolls smooth, the hero churn is the culprit (fix direction: the
-    /// hero updates only once focus rests); if it still jitters, the band
-    /// structure itself is (fix direction: the band rebuilt as a plain list
-    /// window, Run 42's mask keeping the no-peek requirement).
-    @State private var heroPinItem: JellyfinItem?
-    @State private var heroPinCatalog: TraktListItem?
-    @State private var heroPinArtwork: URL?
-
     /// A title card took focus: its hero stands, and the catalog/artwork heroes clear.
     private func noteBrowseFocus(_ item: JellyfinItem) {
         browseFocusItem = item
@@ -228,13 +203,8 @@ struct HomeView: View {
                 // the band itself; see `tvContentView`. The library grids
                 // keep their own backdrop mount in FilteredGridView,
                 // untouched.
-                // Run 43: the backdrop is fed the pinned hero snapshot
-                // (`heroPinItem`), not the live browse focus — its settle task
-                // runs once, for the pinned title, and never again while the
-                // rows scroll. This view renders nothing off tvOS, so the
-                // substitution changes nothing on iOS.
-                FocusHeroBackdrop(item: heroPinItem, catalog: heroPinCatalog,
-                                  artworkURL: heroPinArtwork)
+                FocusHeroBackdrop(item: browseFocusItem, catalog: browseFocusCatalog,
+                                  artworkURL: browseFocusArtwork)
                     .ignoresSafeArea()
             }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
@@ -657,30 +627,23 @@ struct HomeView: View {
     /// opacity; the crossfade that used to hide them double-exposed them against
     /// the scroll, see `bandFadeMask`). The band is the page's own scroll view given a one-row window; the
     /// rows' focus and horizontal scrolling machinery is untouched. Their stack was a
-    /// plain VStack through Run 43 — deliberately, so the next row down is always
-    /// mounted for the focus engine to land on. Run 44 made it a LazyVStack as a
-    /// one-variable test, and the device verdict split by direction: the jitter was
-    /// gone scrolling down and still present scrolling up, and no presses were
-    /// eaten. The reading: a down-hop lands on the next row down, which sits half
-    /// under the fade mask already realized, while an up-hop lands on a row the
-    /// lazy stack destroyed when it left the window — the scroll goes to an
-    /// estimated position and corrects when the row rebuilds, and that correction
-    /// is the jump. Run 45 keeps both halves: the stack is a plain VStack again,
-    /// so every section always occupies its exact static height (the
-    /// `bandSectionHeight` table — geometry the focus engine and the scrollTo can
-    /// always land on, as with the eager stack), but only the focused row and its
-    /// immediate neighbours render their content; sections further away render as
-    /// exact-height placeholders (see the windowing in `homeSections`), so only
-    /// about three rows ever composite, as with the lazy stack. One variable
-    /// against Run 44: the hero pin stays, and the band height, fade mask and
-    /// scrollTo handler are untouched. Run 45 also carries the Heston-approved
-    /// correction in `bandSectionHeight`: an empty providers section returns 0
-    /// instead of the chrome, matching what `homeSections` actually renders for
-    /// it (nothing at all) — the fade mask never queries an unfocusable section,
-    /// so Runs 42–44 are unaffected, but a placeholder must equal the rendered
-    /// height exactly. Device verdict: smooth in both directions with
-    /// single-press integrity intact means Run 46 un-freezes the hero to complete
-    /// the design. iOS keeps the single scrolling page above, byte for byte.
+    /// plain VStack through Run 43 - deliberately, so the next row down is always
+    /// mounted for the focus engine to land on - and Run 44 made it a LazyVStack,
+    /// which the device verdict split by direction: jitter gone scrolling down,
+    /// still present scrolling up, no presses eaten. Run 45 tried to keep both
+    /// halves with a placeholder-window VStack (exact-height placeholders beyond the
+    /// focused row's neighbours) and regressed outright: scrolling down stalls a
+    /// couple of rows in and visibility suffers, because swapping a section
+    /// between its rendered and placeholder forms breaks the focus engine's
+    /// continuity. Run 46 abandons windowing and restores the best-known
+    /// configuration whole: Run 44's lazy band with the live hero (Run 43's
+    /// freeze pin, a bisect scaffold, is removed - Run 43 proved the pin itself
+    /// made no difference to the jitter, and the live hero was device-tested in
+    /// Run 42). The one known remaining flaw is the up-scroll jitter in the
+    /// lazy band: an up-hop lands on a row the lazy stack destroyed when it
+    /// left the window, so the scroll goes to an estimated position and
+    /// corrects when the row rebuilds. iOS keeps the single scrolling page
+    /// above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
         // Fork edit #8 (Run 34): the hero info lift for large posters, computed
         // here in the body pass from the standing card-scale preference — no
@@ -704,11 +667,7 @@ struct HomeView: View {
                         // (proven on device in Run 26: the band took its hero shape
                         // while this block, then gated on its own pair of debounced
                         // states inside the carousel's ZStack, never painted).
-                        // Run 43: fed the pinned hero snapshot (`heroPinItem`),
-                        // not the live browse focus — its detail fetch, scrim
-                        // settle and originKey-keyed animations run once, for
-                        // the pinned title, and never again while scrolling.
-                        FocusHeroInfo(item: heroPinItem, catalog: heroPinCatalog,
+                        FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
                                       isActive: focusInRows)
                             .padding(.leading, 48)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -719,8 +678,8 @@ struct HomeView: View {
                     ScrollView(.vertical, showsIndicators: false) {
                         // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
                         Color.clear.frame(height: 0).id("top")
-                        VStack(alignment: .leading, spacing: 40) {
-                            homeSections(vm: vm, windowed: true)
+                        LazyVStack(alignment: .leading, spacing: 40) {
+                            homeSections(vm: vm)
                         }
                         .padding(.top, 12)
                         .padding(.bottom, 48)
@@ -785,18 +744,6 @@ struct HomeView: View {
                     focusInRowsTask?.cancel()
                     if newValue != nil {
                         focusInRows = true
-                        // Run 43 freeze capture: the first entry into the rows that
-                        // finds a browse-focus value set pins the hero to it (see
-                        // `heroPinItem`). Focus reports and this row-index change
-                        // can arrive in either order, so an all-nil triple leaves
-                        // the pin empty and the next hop captures instead. Content
-                        // state only — nothing in the band's layout pass reads it.
-                        if heroPinItem == nil, heroPinCatalog == nil, heroPinArtwork == nil,
-                           browseFocusItem != nil || browseFocusCatalog != nil || browseFocusArtwork != nil {
-                            heroPinItem = browseFocusItem
-                            heroPinCatalog = browseFocusCatalog
-                            heroPinArtwork = browseFocusArtwork
-                        }
                     } else {
                         focusInRowsTask = Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(300))
@@ -987,58 +934,15 @@ struct HomeView: View {
     /// they show. In the band each row also carries its section id, which the band
     /// scrolls to the top when the row takes focus. (Run 42: the rows render at full
     /// opacity everywhere — the band's per-row opacity gating is gone; the band's
-    /// fade mask in `tvContentView` is what hides the unfocused rows now. Run 45:
-    /// with `windowed` set — the tvOS band is the only caller that sets it —
-    /// sections more than one row from the focused row render as exact-height
-    /// placeholders instead of their content, so the band's geometry is always
-    /// fully present while only about three rows composite.)
-    /// Run 45: whether the tvOS band renders section `idx` as a placeholder
-    /// instead of its full content — true when the caller windowed the band
-    /// and the section sits more than one row away from the focused row (or,
-    /// before focus first enters the rows, beyond the first three sections,
-    /// which stand rendered so the band is populated on entry). Only the
-    /// tvOS band passes `windowed: true`; the iOS page never does, so this
-    /// is always false there. Read in the layout pass from the live focus
-    /// state — no new state, nothing written from a handler.
-    private func isBandPlaceholder(idx: Int, windowed: Bool) -> Bool {
-        guard windowed else { return false }
-        guard let focused = focusedRowIndex else { return idx > 2 }
-        return abs(idx - focused) > 1
-    }
-
-    /// Run 45: a placeholder section's height — exactly `bandSectionHeight`
-    /// for that section, so a placeholder occupies precisely the geometry
-    /// its rendered form would. (The height table is tvOS-only, like the
-    /// band itself; the iOS page never renders a placeholder.)
-    private func bandPlaceholderHeight(_ idx: Int, vm: HomeViewModel) -> CGFloat {
-        #if os(tvOS)
-        return bandSectionHeight(idx, vm: vm) ?? 0
-        #else
-        return 0
-        #endif
-    }
-
+    /// fade mask in `tvContentView` is what hides the unfocused rows now.)
     @ViewBuilder
-    private func homeSections(vm: HomeViewModel, windowed: Bool = false) -> some View {
+    private func homeSections(vm: HomeViewModel) -> some View {
         if !vm.unreachableServerNames.isEmpty {
             CombinedHomeNotice(serverNames: vm.unreachableServerNames)
                 .opacity(focusInRows ? 0 : 1)
                 .animation(.easeInOut(duration: 0.3), value: focusInRows)
         }
         ForEach(Array(vm.orderedSections().enumerated()), id: \.element.id) { idx, section in
-        // Run 45: a section outside the band's focus window renders as an
-        // exact-height placeholder — empty, hit-test-disabled, carrying the
-        // same focus association and scrollTo id its rendered form carries,
-        // so the section's geometry and identity are identical in both
-        // forms. (The switch below keeps its long-standing indentation, so
-        // this wrap adds lines without rewriting any of them.)
-        if isBandPlaceholder(idx: idx, windowed: windowed) {
-            Color.clear
-                .frame(height: bandPlaceholderHeight(idx, vm: vm))
-                .allowsHitTesting(false)
-                .focused($focusedRowIndex, equals: idx)
-                .id(section.id)
-        } else {
         switch section {
         case .media(let row) where row.type == .upcoming:
             UpcomingRow(
@@ -1192,7 +1096,6 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-        }
         }
         }
     }
