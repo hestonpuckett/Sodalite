@@ -642,8 +642,28 @@ struct HomeView: View {
     /// Run 42). The one known remaining flaw is the up-scroll jitter in the
     /// lazy band: an up-hop lands on a row the lazy stack destroyed when it
     /// left the window, so the scroll goes to an estimated position and
-    /// corrects when the row rebuilds. iOS keeps the single scrolling page
-    /// above, byte for byte.
+    /// corrects when the row rebuilds. Run 47 attacks that estimate at its
+    /// root: WWDC26 session 321 documents that a lazy stack prices the rows
+    /// it has not placed at the AVERAGE height of the ones it has, and
+    /// corrects the content offset as real rows arrive scrolling back up -
+    /// exact only when every row stands the same height. The band's rows do
+    /// not (poster 609, landscape 443, tiles 371 at the 1.3 card scale), so
+    /// Run 47 frames every band section to one uniform slot height - the
+    /// tallest value `bandSectionHeight` can return, derived from its own
+    /// terms by `bandSlotHeight` - with the section's content top-aligned
+    /// inside its slot. Every view the stack places is then the identical
+    /// height, the average is exact, and there is nothing left to correct
+    /// in either direction. At rest nothing changes: the focused row
+    /// already sat at the band's top, and the fade mask still keys to the
+    /// focused row's own height, so a shorter row simply leaves backdrop
+    /// beneath it inside its slot. The one section never framed is
+    /// `.discoverProviders` with no visible providers, which renders no
+    /// view at all: its frame rides inside the same emptiness check that
+    /// gates its row, so it keeps its Run 45 height of 0 rather than
+    /// becoming a slot's worth of dead scroll travel that focus can never
+    /// target. The mask, the scrollTo handler, the constant band height
+    /// and everything else are Run 46's, untouched. iOS keeps the single
+    /// scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
         // Fork edit #8 (Run 34): the hero info lift for large posters, computed
         // here in the body pass from the standing card-scale preference — no
@@ -679,7 +699,7 @@ struct HomeView: View {
                         // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
                         Color.clear.frame(height: 0).id("top")
                         LazyVStack(alignment: .leading, spacing: 40) {
-                            homeSections(vm: vm)
+                            homeSections(vm: vm, slotted: true)
                         }
                         .padding(.top, 12)
                         .padding(.bottom, 48)
@@ -929,14 +949,52 @@ struct HomeView: View {
     }
     #endif
 
+    /// Run 47: the one uniform height every band section is framed to (see
+    /// `tvContentView`). Derived from `bandSectionHeight`'s own terms, not
+    /// new numbers: the tallest value that function can return for any
+    /// section kind is a poster media row - chrome plus the poster card
+    /// plus the caption block - because the poster is the tallest card in
+    /// `LayoutMetrics`, the tile rows reuse the shorter landscape height,
+    /// and a full-height Trakt row is the poster term itself. The live
+    /// maximum over the sections on the page, as `bandSectionHeight`
+    /// measures them, is folded in so the slot can never sit below a
+    /// section actually present. Off tvOS there is no band, `slotted` is
+    /// never set, and this is never consulted, so it returns 0.
+    private func bandSlotHeight(vm: HomeViewModel) -> CGFloat {
+        #if os(tvOS)
+        let metrics = LayoutMetrics.current(nil)
+        let scale = dependencies.appearancePreferences.cardScale
+        // The same terms `bandSectionHeight` builds from: the fixed
+        // chrome (heading 56, the row VStack's spacing 12, the scroller's
+        // vertical padding twice over) and the caption block under a
+        // media card (the 8 pt gap, caption 32, 2, caption2 30).
+        let chrome: CGFloat = 56 + 12 + 2 * metrics.rowVerticalPadding
+        let captionBlock: CGFloat = 8 + 32 + 2 + 30
+        let tallestKind = chrome + metrics.size(for: .poster).height * scale + captionBlock
+        let tallestPresent = vm.orderedSections().indices
+            .compactMap { bandSectionHeight($0, vm: vm) }.max() ?? 0
+        return max(tallestKind, tallestPresent)
+        #else
+        return 0
+        #endif
+    }
+
     /// The Home sections (the unreachable-servers line, then every row), shared by the
     /// iOS scrolling page and the tvOS band so the two can never drift apart in what
     /// they show. In the band each row also carries its section id, which the band
     /// scrolls to the top when the row takes focus. (Run 42: the rows render at full
     /// opacity everywhere — the band's per-row opacity gating is gone; the band's
-    /// fade mask in `tvContentView` is what hides the unfocused rows now.)
+    /// fade mask in `tvContentView` is what hides the unfocused rows now. Run 47: the
+    /// tvOS band passes `slotted`, and each section below then carries one extra
+    /// `.frame` line pinning it to the uniform slot height from `bandSlotHeight`;
+    /// with `slotted` off the frame's height is nil and constrains nothing, so the
+    /// iOS page's rows keep their natural heights exactly as before.)
     @ViewBuilder
-    private func homeSections(vm: HomeViewModel) -> some View {
+    private func homeSections(vm: HomeViewModel, slotted: Bool = false) -> some View {
+        // Run 47: the uniform slot height, computed once for the whole pass
+        // when the tvOS band asks for it; nil - and never computed - on the
+        // iOS page, whose rows keep their natural heights.
+        let slotHeight: CGFloat? = slotted ? bandSlotHeight(vm: vm) : nil
         if !vm.unreachableServerNames.isEmpty {
             CombinedHomeNotice(serverNames: vm.unreachableServerNames)
                 .opacity(focusInRows ? 0 : 1)
@@ -965,6 +1023,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .frame(height: slotHeight, alignment: .top)
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -1021,6 +1080,7 @@ struct HomeView: View {
                 : nil)
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .frame(height: slotHeight, alignment: .top)
 
         case .tags(let tagRow):
             TagRow(
@@ -1034,6 +1094,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .frame(height: slotHeight, alignment: .top)
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -1059,6 +1120,7 @@ struct HomeView: View {
                 )
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
+                .frame(height: slotHeight, alignment: .top)
                 }
 
         case .trakt(let row):
@@ -1079,6 +1141,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .frame(height: slotHeight, alignment: .top)
 
         case .libraries(let libraries):
             LibraryRow(
@@ -1096,6 +1159,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .frame(height: slotHeight, alignment: .top)
         }
         }
     }
