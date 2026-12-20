@@ -658,15 +658,29 @@ struct HomeView: View {
     /// the scroll, see `bandFadeMask`). The band is the page's own scroll view given a one-row window; the
     /// rows' focus and horizontal scrolling machinery is untouched. Their stack was a
     /// plain VStack through Run 43 — deliberately, so the next row down is always
-    /// mounted for the focus engine to land on. Run 44 makes it a LazyVStack as a
-    /// one-variable test: with the hero zone fully exonerated by Run 43's freeze,
-    /// the eager stack (every row mounted and compositing at all times) is the last
-    /// unvaried structural difference from the standard page, which scrolls smooth
-    /// with a lazy stack. The risk under test is the flip side of that old choice —
-    /// a not-yet-realized row gives the focus engine nothing to land on and the
-    /// band's scrollTo a missing id, which would read as an eaten press; the device
-    /// verdict checks single-press integrity first, then smoothness. iOS keeps the
-    /// single scrolling page above, byte for byte.
+    /// mounted for the focus engine to land on. Run 44 made it a LazyVStack as a
+    /// one-variable test, and the device verdict split by direction: the jitter was
+    /// gone scrolling down and still present scrolling up, and no presses were
+    /// eaten. The reading: a down-hop lands on the next row down, which sits half
+    /// under the fade mask already realized, while an up-hop lands on a row the
+    /// lazy stack destroyed when it left the window — the scroll goes to an
+    /// estimated position and corrects when the row rebuilds, and that correction
+    /// is the jump. Run 45 keeps both halves: the stack is a plain VStack again,
+    /// so every section always occupies its exact static height (the
+    /// `bandSectionHeight` table — geometry the focus engine and the scrollTo can
+    /// always land on, as with the eager stack), but only the focused row and its
+    /// immediate neighbours render their content; sections further away render as
+    /// exact-height placeholders (see the windowing in `homeSections`), so only
+    /// about three rows ever composite, as with the lazy stack. One variable
+    /// against Run 44: the hero pin stays, and the band height, fade mask and
+    /// scrollTo handler are untouched. Run 45 also carries the Heston-approved
+    /// correction in `bandSectionHeight`: an empty providers section returns 0
+    /// instead of the chrome, matching what `homeSections` actually renders for
+    /// it (nothing at all) — the fade mask never queries an unfocusable section,
+    /// so Runs 42–44 are unaffected, but a placeholder must equal the rendered
+    /// height exactly. Device verdict: smooth in both directions with
+    /// single-press integrity intact means Run 46 un-freezes the hero to complete
+    /// the design. iOS keeps the single scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
         // Fork edit #8 (Run 34): the hero info lift for large posters, computed
         // here in the body pass from the standing card-scale preference — no
@@ -705,8 +719,8 @@ struct HomeView: View {
                     ScrollView(.vertical, showsIndicators: false) {
                         // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
                         Color.clear.frame(height: 0).id("top")
-                        LazyVStack(alignment: .leading, spacing: 40) {
-                            homeSections(vm: vm)
+                        VStack(alignment: .leading, spacing: 40) {
+                            homeSections(vm: vm, windowed: true)
                         }
                         .padding(.top, 12)
                         .padding(.bottom, 48)
@@ -892,7 +906,10 @@ struct HomeView: View {
     /// and tile heights scale with `cardScale` exactly as `MediaCard` and
     /// the tiles scale them. A section with no content in its scroller
     /// stands at the chrome alone; focus can never land on one, so that
-    /// case is only here to keep the function total.
+    /// case is only here to keep the function total. The single exception
+    /// is `.discoverProviders` with no visible providers, which renders no
+    /// view at all — not even the chrome — and so returns 0 (see its case;
+    /// Run 45 correction).
     private func bandSectionHeight(_ idx: Int, vm: HomeViewModel) -> CGFloat? {
         let sections = vm.orderedSections()
         guard sections.indices.contains(idx) else { return nil }
@@ -923,13 +940,22 @@ struct HomeView: View {
                 : chrome + metrics.tileSize(cardScale: scale).height
         case .discoverProviders:
             // Mirrors `homeSections`: zero-match providers are hidden, and a
-            // row with none visible renders no tiles at all.
+            // row with none visible renders nothing at all — heading
+            // included, since the whole row sits inside the same
+            // `if !visibleProviders.isEmpty` — so its height is 0, not the
+            // chrome. (Run 45 correction, Heston-approved: this case
+            // returned the chrome through Run 44. The fade mask never
+            // queries this section — focus cannot land on a section with
+            // nothing focusable in it — so the correction is
+            // behavior-neutral for Runs 42–44; Run 45's windowing is the
+            // first consumer that asks every section for its height, and
+            // there a placeholder must equal the rendered height exactly.)
             let visibleProviders = CatalogProviders.networks.filter { provider in
                 let count = vm.providerItemCounts[provider.id]
                 return count == nil || count! > 0
             }
             return visibleProviders.isEmpty
-                ? chrome
+                ? 0
                 : chrome + metrics.tileSize(cardScale: scale).height
         case .trakt(let row):
             guard !row.entries.isEmpty else { return chrome }
@@ -961,15 +987,58 @@ struct HomeView: View {
     /// they show. In the band each row also carries its section id, which the band
     /// scrolls to the top when the row takes focus. (Run 42: the rows render at full
     /// opacity everywhere — the band's per-row opacity gating is gone; the band's
-    /// fade mask in `tvContentView` is what hides the unfocused rows now.)
+    /// fade mask in `tvContentView` is what hides the unfocused rows now. Run 45:
+    /// with `windowed` set — the tvOS band is the only caller that sets it —
+    /// sections more than one row from the focused row render as exact-height
+    /// placeholders instead of their content, so the band's geometry is always
+    /// fully present while only about three rows composite.)
+    /// Run 45: whether the tvOS band renders section `idx` as a placeholder
+    /// instead of its full content — true when the caller windowed the band
+    /// and the section sits more than one row away from the focused row (or,
+    /// before focus first enters the rows, beyond the first three sections,
+    /// which stand rendered so the band is populated on entry). Only the
+    /// tvOS band passes `windowed: true`; the iOS page never does, so this
+    /// is always false there. Read in the layout pass from the live focus
+    /// state — no new state, nothing written from a handler.
+    private func isBandPlaceholder(idx: Int, windowed: Bool) -> Bool {
+        guard windowed else { return false }
+        guard let focused = focusedRowIndex else { return idx > 2 }
+        return abs(idx - focused) > 1
+    }
+
+    /// Run 45: a placeholder section's height — exactly `bandSectionHeight`
+    /// for that section, so a placeholder occupies precisely the geometry
+    /// its rendered form would. (The height table is tvOS-only, like the
+    /// band itself; the iOS page never renders a placeholder.)
+    private func bandPlaceholderHeight(_ idx: Int, vm: HomeViewModel) -> CGFloat {
+        #if os(tvOS)
+        return bandSectionHeight(idx, vm: vm) ?? 0
+        #else
+        return 0
+        #endif
+    }
+
     @ViewBuilder
-    private func homeSections(vm: HomeViewModel) -> some View {
+    private func homeSections(vm: HomeViewModel, windowed: Bool = false) -> some View {
         if !vm.unreachableServerNames.isEmpty {
             CombinedHomeNotice(serverNames: vm.unreachableServerNames)
                 .opacity(focusInRows ? 0 : 1)
                 .animation(.easeInOut(duration: 0.3), value: focusInRows)
         }
         ForEach(Array(vm.orderedSections().enumerated()), id: \.element.id) { idx, section in
+        // Run 45: a section outside the band's focus window renders as an
+        // exact-height placeholder — empty, hit-test-disabled, carrying the
+        // same focus association and scrollTo id its rendered form carries,
+        // so the section's geometry and identity are identical in both
+        // forms. (The switch below keeps its long-standing indentation, so
+        // this wrap adds lines without rewriting any of them.)
+        if isBandPlaceholder(idx: idx, windowed: windowed) {
+            Color.clear
+                .frame(height: bandPlaceholderHeight(idx, vm: vm))
+                .allowsHitTesting(false)
+                .focused($focusedRowIndex, equals: idx)
+                .id(section.id)
+        } else {
         switch section {
         case .media(let row) where row.type == .upcoming:
             UpcomingRow(
@@ -1123,6 +1192,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+        }
         }
         }
     }
