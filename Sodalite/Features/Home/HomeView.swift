@@ -27,6 +27,17 @@ struct HomeView: View {
 
     /// Debounce for the focus-left-rows → scroll-to-top, cancelled/respawned on focus change; without it transient nils between row transitions trigger spurious scroll-to-top snaps.
     @State private var scrollResetTask: Task<Void, Never>?
+
+    /// Fork edit #8 (Run 48): the tvOS band scroll view's one scroll position, in the
+    /// id-capable struct form. The band's own shell-bar driver claims it on the scroll
+    /// view (see `BandDrivesShellBar` at the foot of this file); the row-pin handler
+    /// scrolls it by section id, and the driver answers the shell's Menu
+    /// scroll-to-top through it. Nothing in layout reads it and nothing observes it:
+    /// the only writes are the row-pin's, the Menu answer's, and the system's own
+    /// write-backs — the discipline that keeps it clear of the handler-written
+    /// layout state that ate vertical presses in Runs 30–32. tvOS only in effect;
+    /// declared unconditionally like `focusInRows`.
+    @State private var bandScrollPosition = ScrollPosition(idType: String.self)
     /// Set by a card's hold: the focus leaving the top row next is its context menu, not the tab bar.
     @State private var focusLeavesForMenu = false
 
@@ -701,6 +712,10 @@ struct HomeView: View {
                         LazyVStack(alignment: .leading, spacing: 40) {
                             homeSections(vm: vm, slotted: true)
                         }
+                        // Run 48: the sections are the band position's scroll targets,
+                        // so it can pin the focused row by its id (see the row-pin
+                        // handler below and `bandScrollPosition`).
+                        .scrollTargetLayout()
                         .padding(.top, 12)
                         .padding(.bottom, 48)
                     }
@@ -710,7 +725,7 @@ struct HomeView: View {
                     // render at full opacity; this is the only thing that
                     // hides them now.
                     .mask { bandFadeMask(vm: vm) }
-                    .drivesShellBar()
+                    .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
                     .scrollClipDisabled()
@@ -755,7 +770,7 @@ struct HomeView: View {
                         let sections = vm.orderedSections()
                         guard sections.indices.contains(newValue) else { return }
                         withAnimation(.easeInOut(duration: 0.35)) {
-                            proxy.scrollTo(sections[newValue].id, anchor: .top)
+                            bandScrollPosition.scrollTo(id: sections[newValue].id, anchor: .top)
                         }
                     }
                 }
@@ -1363,3 +1378,61 @@ private struct PlayerCoverTracker: ViewModifier {
         }
     }
 }
+
+#if os(tvOS)
+/// Fork edit #8 (Run 48): the Home band's own shell-bar driver — a band-local
+/// stand-in for the shared `DrivesShellBar` (TopBarShell.swift), doing the same
+/// three duties for this one scroll view, except that the scroll position it
+/// claims is the band's own id-capable one (`HomeView.bandScrollPosition`)
+/// instead of a private edge-anchored one. A scroll view can be governed by
+/// only one scroll position, and the row-pin now scrolls by section id, so the
+/// band can no longer borrow the shared modifier: its private position would
+/// either silently override the pin's or be overridden by it, and its Menu
+/// scroll-to-top — which the band's own scroll-reset does not cover (that one
+/// fires only on a top-row exit; a Menu press from a deeper row leaves
+/// `focusedRowIndex` N → nil) — would be lost with it. So the band carries the
+/// duties itself, replicated line for line from `DrivesShellBar`:
+///
+/// - the `.scrollPosition` claim, now on the caller's binding;
+/// - the geometry report to the shell: the clamped content offset, computed
+///   and clamped exactly as there, handed to the same `shellBarScroll`
+///   environment value the shared modifier reads;
+/// - the Menu scroll-to-top: the same `shellBarScrollToTop` environment
+///   signal, answered with the same `scrollTo(edge: .top)` inside the same
+///   0.25 easeOut.
+///
+/// The shared modifier is untouched and still serves every other page,
+/// including the iOS Home page above. Nothing here reads the position for
+/// layout, and the position's only writes are the row-pin's, this Menu
+/// answer's, and the system's own write-backs.
+private struct BandDrivesShellBar: ViewModifier {
+    @Environment(\.shellBarScroll) private var shellBarScroll
+    @Environment(\.shellBarScrollToTop) private var scrollToTop
+    @Binding var position: ScrollPosition
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            // Clamped here as well, so the action stops firing once the bar is fully up.
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                min(max(geometry.contentOffset.y + geometry.contentInsets.top, 0), TopBarMetrics.travel)
+            } action: { _, offset in
+                shellBarScroll?.report(offset)
+            }
+            .onChange(of: scrollToTop) {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    position.scrollTo(edge: .top)
+                }
+            }
+    }
+}
+
+extension View {
+    /// Marks the Home band's scroll view as the one the top bar rides with,
+    /// claiming the band's own scroll position for it (Run 48). The band-local
+    /// counterpart of `drivesShellBar()`; see `BandDrivesShellBar`.
+    func bandDrivesShellBar(position: Binding<ScrollPosition>) -> some View {
+        modifier(BandDrivesShellBar(position: position))
+    }
+}
+#endif
