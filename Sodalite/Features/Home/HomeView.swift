@@ -38,6 +38,20 @@ struct HomeView: View {
     /// layout state that ate vertical presses in Runs 30–32. tvOS only in effect;
     /// declared unconditionally like `focusInRows`.
     @State private var bandScrollPosition = ScrollPosition(idType: String.self)
+
+    /// Fork edit #8 (Run 52): the band's scroll offset, in two copies. `bandLatestOffset`
+    /// is the raw, unclamped offset the band's shell-bar driver captures from its
+    /// scroll-geometry callback on every scroll tick — scroll-engine bookkeeping of
+    /// exactly the class `bandScrollPosition` already is: written by the scroll
+    /// callback, never by a focus handler. `bandRestOffset` is its settled copy,
+    /// sampled ~450 ms after a focus hop lands (see the sampling handler in
+    /// `tvContentView`), once the ~0.35 s glide has ended. The ONLY reader of either
+    /// is `bandFadeMask`, a rendering clip on the band's frame: neither feeds layout
+    /// geometry, a frame, or any scroll behaviour — the discipline that keeps this
+    /// clear of the handler-written layout state that ate presses in Runs 30–32.
+    @State private var bandLatestOffset: CGFloat = 0
+    @State private var bandRestOffset: CGFloat = 0
+    @State private var bandRestOffsetTask: Task<Void, Never>?
     /// Set by a card's hold: the focus leaving the top row next is its context menu, not the tab bar.
     @State private var focusLeavesForMenu = false
 
@@ -732,7 +746,7 @@ struct HomeView: View {
                     // render at full opacity; this is the only thing that
                     // hides them now.
                     .mask { bandFadeMask(vm: vm) }
-                    .bandDrivesShellBar(position: $bandScrollPosition)
+                    .bandDrivesShellBar(position: $bandScrollPosition, latestOffset: $bandLatestOffset)
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
                     .scrollClipDisabled()
@@ -771,6 +785,22 @@ struct HomeView: View {
                             guard !Task.isCancelled else { return }
                             focusInRows = false
                         }
+                    }
+                }
+                .onChange(of: focusedRowIndex) { _, newValue in
+                    // Fork edit #8 (Run 52): ~450 ms after a hop lands — after the
+                    // ~0.35 s glide has ended — sample the band's latest scroll
+                    // offset into the settled copy the fade mask reads, so the
+                    // mask's fade tracks where the focused section actually came
+                    // to rest. The mask changes once per hop, at rest, and never
+                    // churns per frame mid-glide. (The `focusInRowsTask` pattern
+                    // above: cancel on every change, respawn on the new value.)
+                    bandRestOffsetTask?.cancel()
+                    guard newValue != nil else { return }
+                    bandRestOffsetTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        guard !Task.isCancelled else { return }
+                        bandRestOffset = bandLatestOffset
                     }
                 }
                 .onChange(of: focusedRowIndex) { _, newValue in
@@ -842,10 +872,30 @@ struct HomeView: View {
     /// overlay view: it takes no focus and intercepts no touches. It is
     /// deliberately NOT animated — it recomputes when the focused section
     /// changes and otherwise holds still while the scroll moves under it.
+    ///
+    /// Run 52: the fade's origin is no longer assumed. Through Run 51 the
+    /// stops were computed from the focused section's own height alone,
+    /// which places its bottom correctly only if its top rests at the
+    /// band's top — true while the row-pin held it there. Run 49 removed
+    /// the pin; the focus engine now rests a section at whatever offset
+    /// its minimal scroll chooses, and the old stops ate exactly that
+    /// offset off the section's own bottom, captions first — the shorter
+    /// landscape and tile sections, with the most slack in the band, were
+    /// eaten worst (Heston's photos: Next Up captions, My Media tiles).
+    /// The stops now use the section's true band-space bottom: its
+    /// content-space top from the uniform slot arithmetic (the stack's
+    /// 12 pt top padding plus one slot pitch — slot height + the 40 pt
+    /// spacing — per section above it, exact because Run 47 framed every
+    /// section to the one slot height), plus its own height, minus the
+    /// settled rest offset (`bandRestOffset`). The offset reaches the
+    /// mask only as a settled, once-per-hop sample, so the mask still
+    /// never moves while the scroll moves.
     @ViewBuilder
     private func bandFadeMask(vm: HomeViewModel) -> some View {
         if focusInRows, let focused = focusedRowIndex,
-           let rowBottom = bandSectionHeight(focused, vm: vm) {
+           let sectionHeight = bandSectionHeight(focused, vm: vm) {
+            let rowBottom = 12 + CGFloat(focused) * (bandSlotHeight(vm: vm) + 40)
+                + sectionHeight - bandRestOffset
             LinearGradient(
                 stops: [
                     .init(color: .black, location: 0),
@@ -1382,28 +1432,45 @@ private struct PlayerCoverTracker: ViewModifier {
 /// - the `.scrollPosition` claim, now on the caller's binding;
 /// - the geometry report to the shell: the clamped content offset, computed
 ///   and clamped exactly as there, handed to the same `shellBarScroll`
-///   environment value the shared modifier reads;
+///   environment value the shared modifier reads. (Run 52: the same callback
+///   also captures the offset UNclamped into the caller's `latestOffset`
+///   binding, for the band's fade mask; the shell still receives exactly the
+///   clamped value it always did — `ShellBarRide.report` clamps and stores
+///   only on change, so the shell's lift sequence is unchanged.);
 /// - the Menu scroll-to-top: the same `shellBarScrollToTop` environment
 ///   signal, answered with the same `scrollTo(edge: .top)` inside the same
 ///   0.25 easeOut.
 ///
 /// The shared modifier is untouched and still serves every other page,
 /// including the iOS Home page above. Nothing here reads the position for
-/// layout, and the position's only writes are the row-pin's, this Menu
-/// answer's, and the system's own write-backs.
+/// layout, and the position's only writes are this Menu answer's and the
+/// system's own write-backs. (The `latestOffset` capture is likewise
+/// write-only here: its one reader is the fade mask's settle sampler, and
+/// nothing in layout ever sees it.)
 private struct BandDrivesShellBar: ViewModifier {
     @Environment(\.shellBarScroll) private var shellBarScroll
     @Environment(\.shellBarScrollToTop) private var scrollToTop
     @Binding var position: ScrollPosition
+    /// Run 52: where the band's raw scroll offset is captured for the fade
+    /// mask (see `HomeView.bandLatestOffset`). Written on every scroll
+    /// tick; read only by the mask's settle sampler, never by layout.
+    @Binding var latestOffset: CGFloat
 
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
-            // Clamped here as well, so the action stops firing once the bar is fully up.
+            // The transform hands the action the raw offset; the action
+            // captures it unclamped for the fade mask (Run 52) and reports
+            // it to the shell clamped to the bar's travel, exactly as
+            // before. (Through Run 51 the transform returned the clamped
+            // value, so the action stopped firing once the bar was fully
+            // up; `ShellBarRide.report` clamps and stores only on change,
+            // so the shell sees the same lift sequence either way.)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                min(max(geometry.contentOffset.y + geometry.contentInsets.top, 0), TopBarMetrics.travel)
+                geometry.contentOffset.y + geometry.contentInsets.top
             } action: { _, offset in
-                shellBarScroll?.report(offset)
+                latestOffset = offset
+                shellBarScroll?.report(min(max(offset, 0), TopBarMetrics.travel))
             }
             .onChange(of: scrollToTop) {
                 withAnimation(.easeOut(duration: 0.25)) {
@@ -1417,8 +1484,8 @@ extension View {
     /// Marks the Home band's scroll view as the one the top bar rides with,
     /// claiming the band's own scroll position for it (Run 48). The band-local
     /// counterpart of `drivesShellBar()`; see `BandDrivesShellBar`.
-    func bandDrivesShellBar(position: Binding<ScrollPosition>) -> some View {
-        modifier(BandDrivesShellBar(position: position))
+    func bandDrivesShellBar(position: Binding<ScrollPosition>, latestOffset: Binding<CGFloat>) -> some View {
+        modifier(BandDrivesShellBar(position: position, latestOffset: latestOffset))
     }
 }
 #endif
