@@ -194,22 +194,18 @@ struct HomeView: View {
             // the backdrop alone lets the ambient art paint edge to edge while the rows
             // themselves keep their overscan-safe insets.
             .background {
-                #if os(tvOS)
-                // Runs 40/41 within-hero bisect: the focus backdrop stays
-                // unrouted on tvOS while the hero layout is tested without it
-                // (see `contentView`). Run 40 proved Home scrolls smooth with
-                // hero layout AND backdrop both off; Run 41 restores the
-                // layout only, so the backdrop remains gated here until its
-                // own verdict round. The library grids keep their own
-                // backdrop mount in FilteredGridView, untouched. iOS keeps
-                // the mount below byte for byte (the view renders nothing
-                // off tvOS, as the note above says).
-                Color.clear
-                #else
+                // Run 42: the backdrop is routed on tvOS again, byte for byte
+                // as before the bisect. Runs 40/41 took it out of the scroll
+                // jitter: Run 40 (hero layout and backdrop both off) scrolled
+                // smooth, and Run 41 (layout back on, backdrop still off)
+                // jittered exactly as before — the backdrop's compositing is
+                // exonerated, so the mount returns. The jitter's cause sat in
+                // the band itself; see `tvContentView`. The library grids
+                // keep their own backdrop mount in FilteredGridView,
+                // untouched.
                 FocusHeroBackdrop(item: browseFocusItem, catalog: browseFocusCatalog,
                                   artworkURL: browseFocusArtwork)
                     .ignoresSafeArea()
-                #endif
             }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
             // art reaches back under it (SidebarShell.fullBleedTabs). Starting at the screen edge
@@ -585,18 +581,20 @@ struct HomeView: View {
         )
     }
 
-    /// Run 41 within-hero bisect: the tvOS hero layout is routed again, in
-    /// its exact Run 38 configuration — `tvContentView` with the manual
-    /// scroll-to-row handler restored (Run 39's removal is reverted) — but
-    /// the FocusHeroBackdrop mount in `body` stays gated off on tvOS (Run
-    /// 40's hunk, kept). Run 40's verdict: with hero layout AND backdrop
-    /// both off, Home scrolls smooth, so the jitter lives inside edit #8.
-    /// Verdict logic: if this build stays smooth, the backdrop compositing
-    /// (FocusHeroBackdrop's full-screen radius-55 blurred layers) is the
-    /// culprit; if the jitter returns, the band/hero layout machinery is.
-    /// The hero zone shows the plain app background where the backdrop
-    /// would have painted — expected for this test. iOS renders exactly
-    /// what it rendered before.
+    /// Run 42: the tvOS hero layout, post-bisect. Run 40 (hero layout and
+    /// backdrop both off) scrolled smooth; Run 41 (the layout back on in
+    /// its Run 38 configuration, the backdrop still off) jittered exactly
+    /// as before — so the backdrop is exonerated and its mount in `body`
+    /// is restored, and the cause sat in the band itself. Run 41's video
+    /// showed it with no backdrop in the frame: mid-hop, the same row
+    /// twice at two heights — the band's per-row crossfade (the opacity
+    /// gating that used to sit in `homeSections`) playing while the band
+    /// scrolls, double-exposing the outgoing and incoming rows. Run 42
+    /// removes the crossfade, not the motion: band rows render at full
+    /// opacity at all times, the manual scrollTo glide stays as the
+    /// band's only movement, and the resting peek the crossfade used to
+    /// hide is masked instead (see the band mask in `tvContentView`).
+    /// iOS renders exactly what it rendered before.
     private func contentView(vm: HomeViewModel) -> some View {
         #if os(tvOS)
         tvContentView(vm: vm)
@@ -623,9 +621,11 @@ struct HomeView: View {
     /// block in the same space: while the banner holds focus it stands there as it always
     /// has, with the first rows showing in the band beneath it as they always have; once
     /// focus moves into the rows, the banner fades out, the info block (logo, facts,
-    /// overview, over the ambient backdrop) stands in the zone instead, every row but the
-    /// focused one is hidden in the band, and the band scrolls the focused row to its top,
-    /// heading and all. The band is the page's own scroll view given a one-row window; the
+    /// overview, over the ambient backdrop) stands in the zone instead, and the band
+    /// scrolls the focused row to its top, heading and all, under a fade mask that
+    /// hides the rows below it (Run 42 — the rows themselves all render at full
+    /// opacity; the crossfade that used to hide them double-exposed them against
+    /// the scroll, see `bandFadeMask`). The band is the page's own scroll view given a one-row window; the
     /// rows' focus and horizontal scrolling machinery is untouched, and their stack is a
     /// plain VStack here so the next row down is always mounted for the focus engine to
     /// land on. iOS keeps the single scrolling page above, byte for byte.
@@ -670,6 +670,11 @@ struct HomeView: View {
                         .padding(.bottom, 48)
                     }
                     .frame(height: focusInRows ? currentBandHeight : nil)
+                    // Run 42: the no-peek fade, in the band frame's own
+                    // coordinates (see `bandFadeMask`). The rows under it
+                    // render at full opacity; this is the only thing that
+                    // hides them now.
+                    .mask { bandFadeMask(vm: vm) }
                     .drivesShellBar()
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
@@ -785,23 +790,124 @@ struct HomeView: View {
         guard focusInRows, let focused = focusedRowIndex else { return false }
         return focused < vm.orderedSections().count - 1
     }
-    #endif
 
-    /// Fork edit #8 rework: a Home row's opacity in the tvOS band — while the band is in
-    /// its hero shape, the focused row is visible and the rest are hidden around it. (Runs
-    /// 26–28 also kept the row below visible, for the peek at the band's foot; Run 29
-    /// removed the peek for the chevron, so the row below is hidden with the rest.)
-    /// `focusInRows` is only ever driven on tvOS, so off tvOS (and before focus first
-    /// lands) this is always 1 and every row shows, exactly as it always has.
-    private func bandRowOpacity(_ idx: Int) -> Double {
-        guard focusInRows, let focused = focusedRowIndex else { return 1 }
-        return idx == focused ? 1 : 0
+    /// Run 42: the band's bottom fade — the no-peek mechanism that replaces the
+    /// per-row crossfade. It is applied to the band ScrollView's own frame, so
+    /// its coordinates are band-frame space and never move with the scroll
+    /// offset: fully opaque from the band's top down to the focused row's
+    /// bottom edge, fading to transparent over the 40 pt inter-row spacing,
+    /// transparent below — at rest the band shows exactly the focused row,
+    /// with no slice of the next one under it, while every row renders at
+    /// full opacity and the scrollTo glide is the band's only motion. (The
+    /// crossfade it replaces faded rows in and out DURING that glide; Run
+    /// 41's video caught the outgoing and incoming rows half-visible at two
+    /// heights at once — the jitter.) Outside the hero shape the mask is
+    /// plain black, i.e. no mask at all. A mask is a rendering clip, not an
+    /// overlay view: it takes no focus and intercepts no touches. It is
+    /// deliberately NOT animated — it recomputes when the focused section
+    /// changes and otherwise holds still while the scroll moves under it.
+    @ViewBuilder
+    private func bandFadeMask(vm: HomeViewModel) -> some View {
+        if focusInRows, let focused = focusedRowIndex,
+           let rowBottom = bandSectionHeight(focused, vm: vm) {
+            LinearGradient(
+                stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: min(rowBottom / currentBandHeight, 1)),
+                    .init(color: .clear, location: min((rowBottom + 40) / currentBandHeight, 1)),
+                    .init(color: .clear, location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            Color.black
+        }
     }
+
+    /// Run 42: one band section's height, derived in the layout pass from the
+    /// section data and the card-scale preference — no probes, no state,
+    /// nothing written from a focus handler (the Runs 29–35 probe machinery
+    /// is not coming back). Every term is a constant the row views themselves
+    /// render with: the heading is a tvOS title3 (line height 56), the rows'
+    /// own VStack spacing is 12, `RowScrollView` pays the tier's
+    /// `rowVerticalPadding` (20) above and below its content, a media card
+    /// under its image is the 8 pt gap plus its two caption lines (caption1
+    /// 32, caption2 30, spaced 2), and the tile rows (genres, providers,
+    /// libraries) draw the shared 16:9 tile, `LayoutMetrics.tileSize`. Card
+    /// and tile heights scale with `cardScale` exactly as `MediaCard` and
+    /// the tiles scale them. A section with no content in its scroller
+    /// stands at the chrome alone; focus can never land on one, so that
+    /// case is only here to keep the function total.
+    private func bandSectionHeight(_ idx: Int, vm: HomeViewModel) -> CGFloat? {
+        let sections = vm.orderedSections()
+        guard sections.indices.contains(idx) else { return nil }
+        // tvOS-only helper: the tier selector ignores the size class there.
+        let metrics = LayoutMetrics.current(nil)
+        let scale = dependencies.appearancePreferences.cardScale
+        // Heading (56) + the row VStack's spacing (12) + the scroller's
+        // vertical padding (20 above and below): every row's fixed chrome.
+        let chrome: CGFloat = 56 + 12 + 2 * metrics.rowVerticalPadding
+        // A media card below its image: the 8 pt gap plus caption (32), 2,
+        // caption2 (30).
+        let captionBlock: CGFloat = 8 + 32 + 2 + 30
+        func mediaHeight(_ style: MediaCardStyle) -> CGFloat {
+            chrome + metrics.size(for: style).height * scale + captionBlock
+        }
+        switch sections[idx] {
+        case .media(let row) where row.type == .upcoming:
+            // UpcomingRow's cards are the landscape card wearing the same
+            // caption block as every other media card.
+            return row.items.isEmpty ? chrome : mediaHeight(.landscape)
+        case .media(let row):
+            guard !row.items.isEmpty else { return chrome }
+            // The same style expression `homeSections` hands the row itself.
+            return mediaHeight(ArtworkShape.style(for: row.items, default: row.type.cardStyle))
+        case .tags(let tagRow):
+            return tagRow.tags.isEmpty
+                ? chrome
+                : chrome + metrics.tileSize(cardScale: scale).height
+        case .discoverProviders:
+            // Mirrors `homeSections`: zero-match providers are hidden, and a
+            // row with none visible renders no tiles at all.
+            let visibleProviders = CatalogProviders.networks.filter { provider in
+                let count = vm.providerItemCounts[provider.id]
+                return count == nil || count! > 0
+            }
+            return visibleProviders.isEmpty
+                ? chrome
+                : chrome + metrics.tileSize(cardScale: scale).height
+        case .trakt(let row):
+            guard !row.entries.isEmpty else { return chrome }
+            // TraktHomeRow's cards are poster cards with the same caption
+            // block — except a catalog `SeerrMediaCard` whose entry carries
+            // no year drops its caption2 line entirely (the card renders
+            // that line only when a year exists), so a row with no owned
+            // card and no year anywhere stands one line (30 + 2) shorter.
+            let fullHeight = mediaHeight(.poster)
+            let hasFullHeightCard = row.entries.contains { entry in
+                switch entry {
+                case .owned:
+                    return true
+                case .catalog(_, let media):
+                    return media.displayYear != nil
+                }
+            }
+            return hasFullHeightCard ? fullHeight : fullHeight - (30 + 2)
+        case .libraries(let libraries):
+            return libraries.isEmpty
+                ? chrome
+                : chrome + metrics.tileSize(cardScale: scale).height
+        }
+    }
+    #endif
 
     /// The Home sections (the unreachable-servers line, then every row), shared by the
     /// iOS scrolling page and the tvOS band so the two can never drift apart in what
-    /// they show. In the band each row also carries its section id (the band scrolls it
-    /// to the top when it takes focus) and its band opacity.
+    /// they show. In the band each row also carries its section id, which the band
+    /// scrolls to the top when the row takes focus. (Run 42: the rows render at full
+    /// opacity everywhere — the band's per-row opacity gating is gone; the band's
+    /// fade mask in `tvContentView` is what hides the unfocused rows now.)
     @ViewBuilder
     private func homeSections(vm: HomeViewModel) -> some View {
         if !vm.unreachableServerNames.isEmpty {
@@ -832,8 +938,6 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -890,8 +994,6 @@ struct HomeView: View {
                 : nil)
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .tags(let tagRow):
             TagRow(
@@ -905,8 +1007,6 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -932,8 +1032,6 @@ struct HomeView: View {
                 )
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
-                .opacity(bandRowOpacity(idx))
-                .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
                 }
 
         case .trakt(let row):
@@ -954,8 +1052,6 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
 
         case .libraries(let libraries):
             LibraryRow(
@@ -973,8 +1069,6 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .opacity(bandRowOpacity(idx))
-            .animation(.easeInOut(duration: 0.35), value: bandRowOpacity(idx))
         }
         }
     }
