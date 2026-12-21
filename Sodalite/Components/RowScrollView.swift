@@ -17,6 +17,13 @@ struct RowScrollView<Content: View>: View {
     let leading: CGFloat
     let trailing: CGFloat
     var vertical: CGFloat = 0
+    /// Split overrides for the vertical padding (Run 58, P2): a caller
+    /// that needs the two ends to differ — Home's landscape rows, whose
+    /// heading-to-card gap the top padding sets — passes one or both;
+    /// nil keeps `vertical` for that end, so every existing caller
+    /// renders exactly as before.
+    var verticalTop: CGFloat? = nil
+    var verticalBottom: CGFloat? = nil
     @ViewBuilder let content: () -> Content
 
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -33,7 +40,8 @@ struct RowScrollView<Content: View>: View {
             content()
                 .padding(.leading, leading - clip)
                 .padding(.trailing, trailing)
-                .padding(.vertical, vertical)
+                .padding(.top, verticalTop ?? vertical)
+                .padding(.bottom, verticalBottom ?? vertical)
         }
         .padding(.leading, clip)
     }

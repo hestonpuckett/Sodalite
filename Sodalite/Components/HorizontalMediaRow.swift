@@ -19,6 +19,12 @@ struct HorizontalMediaRow: View {
     var onShowAll: (() -> Void)? = nil
     /// Overrides the tier's row inset so the row can line up with a host screen that insets differently.
     var inset: CGFloat? = nil
+    /// Home's landscape top-padding override (Run 58, P2): the tvOS band
+    /// passes 12 when this row's `cardStyle` is `.landscape`, so a
+    /// landscape row's heading sits 8 pt closer to its cards; nil
+    /// (every other host, and poster and square rows everywhere) keeps
+    /// the tier's full padding.
+    var scrollerTopPadding: CGFloat? = nil
     /// Fork edit #8: reports the card that takes focus, for the tvOS focus hero. Nil (every
     /// other host, detail pages included) leaves the row exactly as it was.
     var onItemFocused: ((JellyfinItem) -> Void)? = nil
@@ -49,7 +55,8 @@ struct HorizontalMediaRow: View {
             .padding(.trailing, rowInset)
 
             RowScrollView(leading: leadingInset, trailing: rowInset,
-                          vertical: metrics.rowVerticalPadding) {
+                          vertical: metrics.rowVerticalPadding,
+                          verticalTop: scrollerTopPadding) {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     // Per server: two servers can carry the same id, and a repeated identity draws a blank card.
                     ForEach(items, id: \.originKey) { item in

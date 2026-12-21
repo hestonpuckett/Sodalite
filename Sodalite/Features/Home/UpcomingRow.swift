@@ -10,6 +10,13 @@ struct UpcomingRow: View {
     var itemLabel: ((JellyfinItem) -> String?)? = nil
     /// A heading the user typed, shown as is instead of the row type's title.
     var verbatimTitle: String? = nil
+    /// Home's landscape top-padding override (Run 58, P2): the tvOS band
+    /// passes 12, so this landscape row's heading sits 8 pt closer to
+    /// its cards; nil (every other host) keeps the tier's full padding.
+    /// Only the top end is overridden — the bottom keeps the full
+    /// value, where the focus lift's reach is larger and buys the
+    /// heading nothing.
+    var scrollerTopPadding: CGFloat? = nil
     /// Fork edit #8: reports the card that takes focus, for the tvOS focus hero.
     var onItemFocused: ((JellyfinItem) -> Void)? = nil
 
@@ -30,7 +37,8 @@ struct UpcomingRow: View {
                 .padding(.trailing, metrics.rowInset)
 
             RowScrollView(leading: leadingInset, trailing: metrics.rowInset,
-                          vertical: metrics.rowVerticalPadding) {
+                          vertical: metrics.rowVerticalPadding,
+                          verticalTop: scrollerTopPadding) {
                 LazyHStack(spacing: metrics.itemSpacing) {
                     ForEach(items, id: \.originKey) { item in
                         FocusableCard(action: { onItemSelected(item) }, onFocusChange: { gained in

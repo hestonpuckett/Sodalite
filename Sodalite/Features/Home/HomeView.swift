@@ -1084,6 +1084,10 @@ struct HomeView: View {
                 },
                 itemLabel: { vm.serverLabel(forItem: $0, in: row) },
                 verbatimTitle: vm.customTitle(forRow: row.id),
+                // Run 58 (P2): the band's landscape rows take the tighter
+                // scroller top padding; the iOS page (slotted false)
+                // keeps the tier's full 20, as does every other host.
+                scrollerTopPadding: slotted ? 12 : nil,
                 onItemFocused: { noteBrowseFocus($0) }
             )
             .focused($focusedRowIndex, equals: idx)
@@ -1134,6 +1138,9 @@ struct HomeView: View {
                 showsSeriesArtwork: cwImage != .still,
                 itemLabel: { vm.serverLabel(forItem: $0, in: row) },
                 onShowAll: showAllFilter(for: row).map { filter in { selectedFilter = filter } },
+                // Run 58 (P2): landscape rows only — poster and square
+                // rows keep the full top padding, as does the iOS page.
+                scrollerTopPadding: slotted && rowStyle == .landscape ? 12 : nil,
                 onItemFocused: { noteBrowseFocus($0) }
             )
             .environment(\.dropSeries, row.type == .continueWatching || row.type == .nextUp
