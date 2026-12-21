@@ -692,13 +692,24 @@ struct HomeView: View {
     /// deepest card bottom plus its lift and shadow still ~110 pt short of
     /// the band's bottom at 1.3, row margins at the sides), and the fade is
     /// per-section, at the render layer: `BandBottomFade` sets each
-    /// section's opacity from its own frame in the band's scroll space —
-    /// fully opaque until the section's top crosses the slot height (the
-    /// deepest a focused section's bottom can rest), fading to clear over
-    /// the 40 pt inter-row spacing, so the next section's top, which rests
-    /// exactly one pitch below the focused section's top, stands at opacity
-    /// 0 at rest. No state, no geometry callbacks, nothing measured for
-    /// rendering: the effect is a post-layout function of position alone.
+    /// section's opacity from its own frame in the band's scroll space.
+    /// Run 56 keyed that opacity to the section's top crossing the slot
+    /// height, fading to clear over the 40 pt inter-row spacing — exact at
+    /// both rest states, but the Run 56 symptom audit (S2) proved the
+    /// leaving row could never be seen to fade under it: on an up-glide
+    /// the departing section's top reaches that window only when at most
+    /// 91 pt of it remains inside the band, so the row slid down whole and
+    /// was clipped away. Run 57 re-keys the same effect to the section's
+    /// VISIBLE FRACTION of its own natural frame (the modifier now sits
+    /// inside the slot frame, on the section view itself): opacity is the
+    /// fraction of the section's frame inside the band's viewport,
+    /// remapped so a section a tenth visible or less counts as not
+    /// present. A departing section now fades across its whole visible
+    /// exit in either direction; the focused section at rest stands at
+    /// fraction 1 (opacity 1); and the next section's rest sliver —
+    /// 11 pt of its frame at 1.3 since Run 57's band trim, 30 pt at 1.0 —
+    /// sits under the tenth and reads as absent. No state, no geometry
+    /// callbacks, nothing measured for rendering: the effect is a post-layout function of position alone.
     /// iOS keeps the single
     /// scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
@@ -1025,8 +1036,8 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
-            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -1083,8 +1094,8 @@ struct HomeView: View {
                 : nil)
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
-            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .tags(let tagRow):
             TagRow(
@@ -1098,8 +1109,8 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
-            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -1125,8 +1136,8 @@ struct HomeView: View {
                 )
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
+                .bandBottomFade(enabled: slotted, isActive: focusInRows)
                 .frame(height: slotHeight, alignment: .top)
-                .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
                 }
 
         case .trakt(let row):
@@ -1147,8 +1158,8 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
-            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .libraries(let libraries):
             LibraryRow(
@@ -1166,8 +1177,8 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
-            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
         }
         }
     }
@@ -1430,56 +1441,92 @@ extension View {
 }
 #endif
 
-/// Fork edit #8 (Run 56): the tvOS band's per-section bottom fade — the FADE
-/// half of the split that replaced the Run 42–55 frame mask (the BOUND half
-/// is the band scroll view's own default clipping; see `tvContentView`).
+/// Fork edit #8 (Run 56; re-keyed Run 57): the tvOS band's per-section
+/// bottom fade — the FADE half of the split that replaced the Run 42–55
+/// frame mask (the BOUND half is the band scroll view's own default
+/// clipping; see `tvContentView`).
 ///
 /// Each band section sets its own opacity at the render layer, as a pure
-/// function of where it stands in the band's scroll space: fully opaque
-/// until the section's top crosses `fadeStart`, then fading linearly to
-/// clear over `fadeLength`. `fadeStart` is the uniform slot height
-/// (`bandSlotHeight`) — the deepest a focused section's bottom can rest in
-/// the band — and `fadeLength` is the stack's 40 pt inter-section spacing,
-/// so the fade completes exactly one pitch below the focused section's
-/// top, which is where the next section's top rests: at rest the focused
-/// section (top at the band's top, opacity 1) stands fully solid and the
-/// next section stands at opacity 0 — the no-peek rule, by construction
-/// rather than by measuring where the scroll came to rest. The frame mask
-/// this replaces keyed its gradient to the focused row's height measured
-/// from the band's top and so ate the focused row's bottom by the rest
-/// offset (the landscape caption cutoff); a per-section opacity cannot cut
-/// into a section at all — a section is one opacity, keyed to its own top.
+/// function of how much of it stands inside the band: the section's
+/// VISIBLE FRACTION — the part of its own frame inside the scroll view's
+/// viewport, over its frame height — remapped so a fraction at or below
+/// `invisibleFraction` counts as not present at all. The modifier is
+/// applied to the section view itself, INSIDE the uniform slot frame, so
+/// the frame it reads is the section's natural frame (heading plus row,
+/// at the section kind's own height), never the slot's: a landscape
+/// section's fraction is taken over its 442.6 pt of content, not over
+/// the 609 pt slot whose dead tail the section never paints.
 ///
-/// The effect runs after layout and reads only layout: no state is written,
-/// no geometry is reported anywhere, no timer samples anything (the Runs
-/// 30–32 and 52 machinery stays banned). It is deliberately NOT keyed to
-/// focus: a section's opacity follows its position through the glide
-/// itself, in the same rendering pass as the scroll, so there is no second
-/// animation to double-expose against it (the Run 41/42 lesson).
+/// Run 56 keyed the opacity to the section's TOP crossing the slot
+/// height, fading to clear over the 40 pt spacing. That satisfied both
+/// rest states exactly (focused section solid, next section clear), but
+/// the Run 56 symptom audit (S2) proved it could never be SEEN to fade
+/// a departing row: on an up-glide the leaving section's top traverses
+/// the window only when at most 91 pt of it (51 at the window's end)
+/// remains inside the band — its bulk has already left at full opacity
+/// and been clipped away, so the row "just disappears." The fraction
+/// keying traverses the whole of a section's visible exit instead, in
+/// either direction: as the section slides out — through the bottom on
+/// an up-glide, through the top on a down-glide — its visible part
+/// shrinks over its full height of travel and the opacity follows it
+/// down; an entering section fades in symmetrically. At the rest states
+/// the guarantees are the ones Run 56 chose, reached by the fraction
+/// instead of the window: the focused section stands wholly inside the
+/// band (fraction 1, opacity 1, any section kind, either card scale),
+/// and the next section's sliver inside the frame — 11 pt of its frame
+/// at 1.3 since Run 57's band trim (fraction at most 0.03), 30 pt at
+/// 1.0 (at most 0.10, the tiles row) — sits at or under
+/// `invisibleFraction` and remaps to exactly 0: the no-peek rule, by
+/// construction rather than by measuring where the scroll came to
+/// rest. The honest cost, named in the S2 audit: a section in transit
+/// is partially transparent AS A UNIT — no per-section opacity can
+/// reproduce the old mask's per-pixel dissolve.
+///
+/// The effect runs after layout and reads only layout: no state is
+/// written, no geometry is reported anywhere, no timer samples anything
+/// (the Runs 30–32 and 52 machinery stays banned). It is deliberately
+/// NOT keyed to focus: a section's opacity follows its position through
+/// the glide itself, in the same rendering pass as the scroll, so there
+/// is no second animation to double-expose against it (the Run 41/42
+/// lesson).
 ///
 /// Outside the band the modifier is inert twice over: `enabled` is the
-/// sections' `slotted` flag, which only the tvOS band passes, so the iOS
-/// page's sections never carry the effect; and in the band's banner shape
-/// (`isActive` false — focus not yet in the rows) every section renders at
-/// full opacity, exactly as it did under the frame mask's plain-black
-/// outside shape.
+/// sections' `slotted` flag, which only the tvOS band passes, so the
+/// iOS page's sections never carry the effect; and in the band's banner
+/// shape (`isActive` false — focus not yet in the rows) every section
+/// renders at full opacity, exactly as it did under the frame mask's
+/// plain-black outside shape.
 private struct BandBottomFade: ViewModifier {
     let enabled: Bool
     let isActive: Bool
-    let fadeStart: CGFloat
-    let fadeLength: CGFloat = 40
+
+    /// The visible fraction at or below which a section counts as not
+    /// present: the largest rest sliver any section kind shows inside
+    /// the band is the 1.0 tiles row's 30 pt of 310 (0.097), so a tenth
+    /// puts every kind's sliver at exactly 0 while a section that is
+    /// genuinely arriving crosses the line almost at once. The remap
+    /// (fraction − this) / (1 − this) keeps the fade continuous — the
+    /// opacity reaches 0 exactly as the fraction reaches the line,
+    /// rather than snapping there.
+    private static var invisibleFraction: CGFloat { 0.10 }
 
     func body(content: Content) -> some View {
         if enabled {
             content.visualEffect { content, proxy in
-                // The section's top measured from the scroll view's top
-                // edge. Both values are read in the scroll view's own
-                // coordinate space, so the space's origin (the content
-                // offset) cancels out of the difference.
-                let top = proxy.frame(in: .scrollView(axis: .vertical)).minY
-                    - (proxy.bounds(of: .scrollView(axis: .vertical))?.minY ?? 0)
+                // The section's frame and the scroll view's bounds, both
+                // in the scroll view's own coordinate space, so the
+                // space's origin (the content offset) cancels out of
+                // the viewport-relative edges.
+                let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                let bounds = proxy.bounds(of: .scrollView(axis: .vertical))
+                let origin = bounds?.minY ?? 0
+                let viewportHeight = bounds?.height ?? frame.height
+                let minY = frame.minY - origin
+                let maxY = frame.maxY - origin
+                let visible = max(0, min(maxY, viewportHeight) - max(minY, 0))
+                let fraction = frame.height > 0 ? visible / frame.height : 0
                 let opacity = isActive
-                    ? min(max((fadeStart + fadeLength - top) / fadeLength, 0), 1)
+                    ? min(max((fraction - Self.invisibleFraction) / (1 - Self.invisibleFraction), 0), 1)
                     : 1.0
                 return content.opacity(opacity)
             }
@@ -1490,8 +1537,9 @@ private struct BandBottomFade: ViewModifier {
 }
 
 extension View {
-    /// Applies the band's per-section bottom fade (Run 56); see `BandBottomFade`.
-    func bandBottomFade(enabled: Bool, isActive: Bool, fadeStart: CGFloat) -> some View {
-        modifier(BandBottomFade(enabled: enabled, isActive: isActive, fadeStart: fadeStart))
+    /// Applies the band's per-section bottom fade (Run 56; re-keyed to
+    /// the visible fraction in Run 57); see `BandBottomFade`.
+    func bandBottomFade(enabled: Bool, isActive: Bool) -> some View {
+        modifier(BandBottomFade(enabled: enabled, isActive: isActive))
     }
 }
