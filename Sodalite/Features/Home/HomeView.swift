@@ -636,7 +636,8 @@ struct HomeView: View {
     /// scrolls the focused row to its top, heading and all, under a fade mask that
     /// hides the rows below it (Run 42 — the rows themselves all render at full
     /// opacity; the crossfade that used to hide them double-exposed them against
-    /// the scroll, see `bandFadeMask`). The band is the page's own scroll view given a one-row window; the
+    /// the scroll, see `bandFadeMask` — the frame mask through Run 55, replaced
+    /// in Run 56; see the Run 56 paragraph at the end of this comment). The band is the page's own scroll view given a one-row window; the
     /// rows' focus and horizontal scrolling machinery is untouched. Their stack was a
     /// plain VStack through Run 43 - deliberately, so the next row down is always
     /// mounted for the focus engine to land on - and Run 44 made it a LazyVStack,
@@ -673,7 +674,32 @@ struct HomeView: View {
     /// gates its row, so it keeps its Run 45 height of 0 rather than
     /// becoming a slot's worth of dead scroll travel that focus can never
     /// target. The mask, the scrollTo handler, the constant band height
-    /// and everything else are Run 46's, untouched. iOS keeps the single
+    /// and everything else are Run 46's, untouched. Run 56 splits the frame
+    /// mask's two jobs, which the Run 54 failure audit showed it had been
+    /// doing as one: the BOUND and the FADE. The mask's mere presence on the
+    /// scroll view bounded the band's whole rendering to the band's frame —
+    /// which silently hid, for every run since the band went un-clipped in
+    /// Run 30, that the row above the focused row physically sits in the hero
+    /// zone's rectangle at every rest and paints there on every up-glide;
+    /// Run 54's content-space mask had no frame-level bound, so the spill
+    /// painted over the previous hero at full opacity. And the mask's
+    /// gradient, keyed to the focused row's height measured from the band's
+    /// top, ate the focused row's bottom by the rest offset — the landscape
+    /// caption cutoff. Run 56: the bound is the scroll view's own default
+    /// clipping (`.scrollClipDisabled()` is deleted — its only job in this
+    /// codebase is focus-lift room, and the band's headroom absorbs the lift
+    /// at every edge: 100 pt of chrome above the focused row's cards, the
+    /// deepest card bottom plus its lift and shadow still ~110 pt short of
+    /// the band's bottom at 1.3, row margins at the sides), and the fade is
+    /// per-section, at the render layer: `BandBottomFade` sets each
+    /// section's opacity from its own frame in the band's scroll space —
+    /// fully opaque until the section's top crosses the slot height (the
+    /// deepest a focused section's bottom can rest), fading to clear over
+    /// the 40 pt inter-row spacing, so the next section's top, which rests
+    /// exactly one pitch below the focused section's top, stands at opacity
+    /// 0 at rest. No state, no geometry callbacks, nothing measured for
+    /// rendering: the effect is a post-layout function of position alone.
+    /// iOS keeps the single
     /// scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
         // Fork edit #8 (Run 51): the hero info block is TOP-ANCHORED in its
@@ -727,15 +753,24 @@ struct HomeView: View {
                         .padding(.bottom, 48)
                     }
                     .frame(height: focusInRows ? currentBandHeight : nil)
-                    // Run 42: the no-peek fade, in the band frame's own
-                    // coordinates (see `bandFadeMask`). The rows under it
-                    // render at full opacity; this is the only thing that
-                    // hides them now.
-                    .mask { bandFadeMask(vm: vm) }
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
-                    // The rows clip themselves, so nothing spills over the band's edges.
-                    .scrollClipDisabled()
+                    // Run 56: deliberately NO `.scrollClipDisabled()` and no
+                    // mask on this scroll view. The scroll view's default
+                    // clipping is the band's frame bound: content cannot
+                    // paint outside the band's frame — in particular not up
+                    // into the hero zone, where the row above the focused
+                    // row physically sits at every rest (the Run 54 audit:
+                    // un-clipped since Run 30, the spill was hidden only by
+                    // the old frame mask's presence, and Run 54's removal of
+                    // that mask exposed it). The modifier's standing job in
+                    // this codebase is room for the focus lift and ring, and
+                    // the band already holds that room inside its frame (see
+                    // the Run 56 paragraph in `tvContentView`'s comment), so
+                    // the bound costs the lift nothing. The bottom fade is
+                    // no longer the scroll view's either: each section fades
+                    // itself at the render layer (`BandBottomFade`, applied
+                    // in `homeSections`).
                     // tvOS only: the move it answers is the focus engine handing Up to the tab bar. On the Mac
                     // the hero rebuilds its buttons on every page, focus left the first row each time, and
                     // the page jumped back to the top while someone was scrolling it.
@@ -825,40 +860,6 @@ struct HomeView: View {
     private func bandChevronVisible(vm: HomeViewModel) -> Bool {
         guard focusInRows, let focused = focusedRowIndex else { return false }
         return focused < vm.orderedSections().count - 1
-    }
-
-    /// Run 42: the band's bottom fade — the no-peek mechanism that replaces the
-    /// per-row crossfade. It is applied to the band ScrollView's own frame, so
-    /// its coordinates are band-frame space and never move with the scroll
-    /// offset: fully opaque from the band's top down to the focused row's
-    /// bottom edge, fading to transparent over the 40 pt inter-row spacing,
-    /// transparent below — at rest the band shows exactly the focused row,
-    /// with no slice of the next one under it, while every row renders at
-    /// full opacity and the scrollTo glide is the band's only motion. (The
-    /// crossfade it replaces faded rows in and out DURING that glide; Run
-    /// 41's video caught the outgoing and incoming rows half-visible at two
-    /// heights at once — the jitter.) Outside the hero shape the mask is
-    /// plain black, i.e. no mask at all. A mask is a rendering clip, not an
-    /// overlay view: it takes no focus and intercepts no touches. It is
-    /// deliberately NOT animated — it recomputes when the focused section
-    /// changes and otherwise holds still while the scroll moves under it.
-    @ViewBuilder
-    private func bandFadeMask(vm: HomeViewModel) -> some View {
-        if focusInRows, let focused = focusedRowIndex,
-           let rowBottom = bandSectionHeight(focused, vm: vm) {
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: min(rowBottom / currentBandHeight, 1)),
-                    .init(color: .clear, location: min((rowBottom + 40) / currentBandHeight, 1)),
-                    .init(color: .clear, location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        } else {
-            Color.black
-        }
     }
 
     /// Run 42: one band section's height, derived in the layout pass from the
@@ -1025,6 +1026,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .frame(height: slotHeight, alignment: .top)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -1082,6 +1084,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .frame(height: slotHeight, alignment: .top)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .tags(let tagRow):
             TagRow(
@@ -1096,6 +1099,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .frame(height: slotHeight, alignment: .top)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -1122,6 +1126,7 @@ struct HomeView: View {
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
                 .frame(height: slotHeight, alignment: .top)
+                .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
                 }
 
         case .trakt(let row):
@@ -1143,6 +1148,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .frame(height: slotHeight, alignment: .top)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
 
         case .libraries(let libraries):
             LibraryRow(
@@ -1161,6 +1167,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .frame(height: slotHeight, alignment: .top)
+            .bandBottomFade(enabled: slotted, isActive: focusInRows, fadeStart: slotHeight ?? 0)
         }
         }
     }
@@ -1422,3 +1429,69 @@ extension View {
     }
 }
 #endif
+
+/// Fork edit #8 (Run 56): the tvOS band's per-section bottom fade — the FADE
+/// half of the split that replaced the Run 42–55 frame mask (the BOUND half
+/// is the band scroll view's own default clipping; see `tvContentView`).
+///
+/// Each band section sets its own opacity at the render layer, as a pure
+/// function of where it stands in the band's scroll space: fully opaque
+/// until the section's top crosses `fadeStart`, then fading linearly to
+/// clear over `fadeLength`. `fadeStart` is the uniform slot height
+/// (`bandSlotHeight`) — the deepest a focused section's bottom can rest in
+/// the band — and `fadeLength` is the stack's 40 pt inter-section spacing,
+/// so the fade completes exactly one pitch below the focused section's
+/// top, which is where the next section's top rests: at rest the focused
+/// section (top at the band's top, opacity 1) stands fully solid and the
+/// next section stands at opacity 0 — the no-peek rule, by construction
+/// rather than by measuring where the scroll came to rest. The frame mask
+/// this replaces keyed its gradient to the focused row's height measured
+/// from the band's top and so ate the focused row's bottom by the rest
+/// offset (the landscape caption cutoff); a per-section opacity cannot cut
+/// into a section at all — a section is one opacity, keyed to its own top.
+///
+/// The effect runs after layout and reads only layout: no state is written,
+/// no geometry is reported anywhere, no timer samples anything (the Runs
+/// 30–32 and 52 machinery stays banned). It is deliberately NOT keyed to
+/// focus: a section's opacity follows its position through the glide
+/// itself, in the same rendering pass as the scroll, so there is no second
+/// animation to double-expose against it (the Run 41/42 lesson).
+///
+/// Outside the band the modifier is inert twice over: `enabled` is the
+/// sections' `slotted` flag, which only the tvOS band passes, so the iOS
+/// page's sections never carry the effect; and in the band's banner shape
+/// (`isActive` false — focus not yet in the rows) every section renders at
+/// full opacity, exactly as it did under the frame mask's plain-black
+/// outside shape.
+private struct BandBottomFade: ViewModifier {
+    let enabled: Bool
+    let isActive: Bool
+    let fadeStart: CGFloat
+    let fadeLength: CGFloat = 40
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.visualEffect { content, proxy in
+                // The section's top measured from the scroll view's top
+                // edge. Both values are read in the scroll view's own
+                // coordinate space, so the space's origin (the content
+                // offset) cancels out of the difference.
+                let top = proxy.frame(in: .scrollView(axis: .vertical)).minY
+                    - (proxy.bounds(of: .scrollView(axis: .vertical))?.minY ?? 0)
+                let opacity = isActive
+                    ? min(max((fadeStart + fadeLength - top) / fadeLength, 0), 1)
+                    : 1.0
+                return content.opacity(opacity)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Applies the band's per-section bottom fade (Run 56); see `BandBottomFade`.
+    func bandBottomFade(enabled: Bool, isActive: Bool, fadeStart: CGFloat) -> some View {
+        modifier(BandBottomFade(enabled: enabled, isActive: isActive, fadeStart: fadeStart))
+    }
+}
