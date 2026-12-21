@@ -373,11 +373,20 @@ struct FocusHeroInfo: View {
     /// margins (Heston's Snoopy photo, where the panel all but touched the
     /// lettering). The bottom is the edge that matters for the band: the
     /// facts group is the block's lowest element, and since Run 51 the block
-    /// is top-anchored in Home's hero zone at a fixed 24 pt top margin, so
-    /// the tightest geometry — an episode hero at the 1.3 scale, the tallest
-    /// block (logo, episode line, facts, three overview lines, ~312 pt after
-    /// Run 51's spacing growth) — leaves the panel's foot ~26 pt above the
-    /// band's top; at the standard scale the foot clears by ~146 pt. In the
+    /// is top-anchored in Home's hero zone. Run 57's move-down raised the
+    /// top margin to 116 at both scales and trimmed the 1.3 band clamp to
+    /// 660 (zone 420), so the tightest geometry — an episode hero at the
+    /// 1.3 scale, the tallest block (logo, episode line, facts, three
+    /// overview lines, ~312 pt after Run 51's spacing growth) — now puts
+    /// the panel's foot (116 + ~312 + 18 ≈ 446) ~26 pt PAST the zone's
+    /// bottom, into the band's top strip: 12 pt of the stack's empty top
+    /// padding and ~14 pt of the first row's heading strip, which the band
+    /// paints over, with the first row's cards (band y 100) still 74 pt
+    /// clear. At the standard scale the foot (≈446) clears the band by
+    /// ~54 pt inside the 500 pt zone. (Through Run 56 the margin was 24 pt
+    /// and the foot cleared by ~26 pt at 1.3 and ~146 pt at 1.0 — with the
+    /// logo slot's top 90 pt behind the shell-bar pill, the defect Run 57
+    /// trades this overhang to fix.) In the
     /// library grid the hero slot is fixed and clipped, so the panel cannot
     /// reach the cards there either.
     private var scrimPanel: some View {

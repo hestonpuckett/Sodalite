@@ -111,13 +111,22 @@ struct HomeView: View {
     /// height — 580 pt, tall enough for a poster row with its heading and
     /// captions, with air under shorter landscape rows; the hero zone takes
     /// whatever of the screen is left. At larger card scales the band grows
-    /// linearly with the cards, clamped at 700 pt so an unusually tall row
-    /// can never squeeze the hero zone off the screen (a large-scale poster
-    /// row measured ~669 pt including its spacing, so the clamp holds it).
+    /// linearly with the cards, clamped at 660 pt (700 through Run 56):
+    /// Run 57's hero move-down takes 40 pt off the clamp and gives it to
+    /// the hero zone, so the top-anchored block's padding can rise far
+    /// enough to clear the shell-bar pill (see the mount in
+    /// `tvContentView`). The trim is clamp-side only — the standard scale
+    /// still returns 580 above, untouched — and the clamp's floors
+    /// survive it, per the move-down audit: a focused section's slot
+    /// bottom reaches 621 pt in band coordinates, 39 pt inside the 660
+    /// frame, and the next section's rest sliver inside the frame
+    /// shrinks to 11 pt, which the Run 57 fraction fade reads as absent.
+    /// An unusually tall row still cannot squeeze the hero zone off the
+    /// screen — the zone keeps 420 pt at the larger scale.
     private var currentBandHeight: CGFloat {
         let scale = dependencies.appearancePreferences.cardScale
         guard scale > 1 else { return 580 }
-        return min(580 * scale, 700)
+        return min(580 * scale, 660)
     }
 
     /// The card whose show a menu asked to wipe; the alert below confirms before anything is sent.
@@ -726,9 +735,31 @@ struct HomeView: View {
         // block starts, the same at both scales, with no scale-dependent
         // arithmetic left to go negative — and still pure body-pass
         // geometry: no state, nothing written from a focus handler (the
-        // Run 30–32 lesson stands). Panel foot at 1.3: 24 + ~312 + 18
-        // bottom outset ≈ 354 against the 380 zone, ~26 pt clear of the
-        // band; at the standard scale the foot clears by ~146 pt.
+        // Run 30–32 lesson stands). Panel foot at 1.3, as Run 51 left it:
+        // 24 + ~312 + 18 bottom outset ≈ 354 against the 380 zone, ~26 pt
+        // clear of the band; at the standard scale the foot cleared by
+        // ~146 pt.
+        // Run 57 (the move-down, at Heston's direction — the whole block
+        // moves down; the logo keeps its full 150 pt slot, the shrink
+        // having been rejected): the top margin rises 24 → 116 at BOTH
+        // scales, and the 1.3 band clamp gives the zone 40 of the points
+        // (700 → 660 in `currentBandHeight`), so the zone stands 420 at
+        // 1.3. The shell-bar pill occupies screen y 46–114 at first-row
+        // rest; the block's top — the logo slot's top, where a
+        // slot-filling logo's ink starts — now stands at y 116, 2 pt
+        // clear of the pill's bottom edge, at both scales (at 1.0 the
+        // block has sat behind the pill since Run 51 too; the same
+        // padding fixes it there). The cost lives below the block, per
+        // the move-down audit: at 1.3 the panel foot (116 + ~312 + 18
+        // ≈ 446) overhangs the 420 zone by ~26 pt into the band's top
+        // strip — 12 pt of the stack's empty top padding and ~14 pt of
+        // the first row's heading strip, which the band, the later
+        // sibling, paints over — and stays 74 pt clear of the first
+        // row's cards (band y 100). At 1.0 the foot (≈446) sits 54 pt
+        // inside the 500 zone: no overhang at all. The padding is this
+        // one mount value, so the library and Trakt catalog blocks —
+        // both rendered inside this single `FocusHeroInfo` mount — move
+        // down together by construction.
         return ScrollViewReader { proxy in
             GeometryReader { geo in
                 VStack(spacing: 0) {
@@ -745,7 +776,7 @@ struct HomeView: View {
                         FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
                                       isActive: focusInRows)
                             .padding(.leading, 48)
-                            .padding(.top, 24)
+                            .padding(.top, 116)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
