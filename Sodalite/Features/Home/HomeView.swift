@@ -820,6 +820,22 @@ struct HomeView: View {
                     .frame(height: focusInRows ? currentBandHeight : nil)
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
+                    // DIAGNOSTIC-ONLY — remove before any corrective build.
+                    // A separate, observer-only focus observer for the
+                    // band diagnostic build (see
+                    // BandFocusDiagnosticRecorder at the foot of this
+                    // file): it assigns nothing, calls nothing the three
+                    // existing focusedRowIndex handlers own, and only
+                    // reads the band position's current id plus a
+                    // context built from values this body pass already
+                    // computes.
+                    .onChange(of: focusedRowIndex) { oldValue, newValue in
+                        BandFocusDiagnosticRecorder.shared.recordFocus(
+                            old: oldValue, new: newValue,
+                            positionIDAtFocus: bandScrollPosition.viewID(type: String.self),
+                            context: bandDiagnosticContext(vm: vm)
+                        )
+                    }
                     // Run 56: deliberately NO `.scrollClipDisabled()` and no
                     // mask on this scroll view. The scroll view's default
                     // clipping is the band's frame bound: content cannot
@@ -1013,6 +1029,77 @@ struct HomeView: View {
                 ? chrome
                 : chrome + metrics.tileSize(cardScale: scale).height
         }
+    }
+
+    // DIAGNOSTIC-ONLY — remove before any corrective build.
+    /// The band diagnostic recorder's context, built from values the
+    /// body pass already computes — read-only arithmetic over the
+    /// ordered sections, run on focus changes only. Per section it
+    /// carries the slot frame and the natural height
+    /// (`bandSectionHeight`'s own terms), the focus frame
+    /// `BandFocusSection` declares since Run 59 (the slot frame, for
+    /// every rendered section), the horizontal scroller's content
+    /// height as the band renders it (Run 58's 12 pt top padding on
+    /// landscape rows, the tier's full padding elsewhere; the card
+    /// view from `bandSectionHeight`'s terms), and the card-top the
+    /// centred-content model predicts inside the slot (the Run 60
+    /// plan audit's S-C model: the scroller is the section's one
+    /// greedy child, so its content centres in the height the slot
+    /// leaves it).
+    private func bandDiagnosticContext(vm: HomeViewModel) -> BandFocusDiagnosticContext {
+        let sections = vm.orderedSections()
+        let metrics = LayoutMetrics.current(nil)
+        let scale = dependencies.appearancePreferences.cardScale
+        let slot = bandSlotHeight(vm: vm)
+        // bandSectionHeight's fixed chrome: the heading (56), the row
+        // VStack's spacing (12), and the scroller's vertical padding
+        // twice over.
+        let chrome: CGFloat = 56 + 12 + 2 * metrics.rowVerticalPadding
+        let described: [BandFocusDiagnosticSection] = sections.indices.map { idx in
+            let natural = bandSectionHeight(idx, vm: vm) ?? 0
+            guard natural > 0 else {
+                // The one section that renders no view at all (empty
+                // .discoverProviders): every frame is 0.
+                return BandFocusDiagnosticSection(
+                    index: idx, id: sections[idx].id, frameHeight: 0,
+                    naturalHeight: 0, focusFrameHeight: 0,
+                    scrollerContentHeight: 0, predictedCardTop: 0)
+            }
+            // The card view's own height, from bandSectionHeight's
+            // terms: everything above the fixed chrome.
+            let cardView = max(0, natural - chrome)
+            // The scroller's top padding as the band renders it:
+            // Run 58's 12 on landscape rows (UpcomingRow always;
+            // HorizontalMediaRow when its style resolves landscape),
+            // the tier's full padding everywhere else.
+            let topPadding: CGFloat
+            switch sections[idx] {
+            case .media(let row) where row.type == .upcoming:
+                topPadding = 12
+            case .media(let row):
+                topPadding = ArtworkShape.style(for: row.items, default: row.type.cardStyle) == .landscape
+                    ? 12 : metrics.rowVerticalPadding
+            default:
+                topPadding = metrics.rowVerticalPadding
+            }
+            let content = topPadding + cardView + metrics.rowVerticalPadding
+            // The centred-content prediction: heading (56) and spacing
+            // (12) are fixed at the section's top; the scroller takes
+            // the slot's remaining height and centres its content in
+            // it, so the card stands half the slack below the
+            // scroller's top edge.
+            let slack = max(0, slot - 56 - 12 - content)
+            let cardTop = 56 + 12 + topPadding + slack / 2
+            return BandFocusDiagnosticSection(
+                index: idx, id: sections[idx].id, frameHeight: slot,
+                naturalHeight: natural, focusFrameHeight: slot,
+                scrollerContentHeight: content, predictedCardTop: cardTop)
+        }
+        return BandFocusDiagnosticContext(
+            cardScale: scale, bandHeight: currentBandHeight,
+            slotHeight: slot,
+            noticePresent: !vm.unreachableServerNames.isEmpty,
+            sections: described)
     }
     #endif
 
@@ -1485,10 +1572,26 @@ private struct BandDrivesShellBar: ViewModifier {
         content
             .scrollPosition($position)
             // Clamped here as well, so the action stops firing once the bar is fully up.
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                min(max(geometry.contentOffset.y + geometry.contentInsets.top, 0), TopBarMetrics.travel)
-            } action: { _, offset in
-                shellBarScroll?.report(offset)
+            // DIAGNOSTIC-ONLY — remove before any corrective build:
+            // the transform returns a sample struct so the diagnostic
+            // recorder can retain the unclamped geometry alongside the
+            // shell value. The shell still receives exactly the value
+            // the standing expression computes, from the same
+            // expression; the recorder call after it writes no view
+            // state (the recorder is a plain reference type that no
+            // view observes).
+            .onScrollGeometryChange(for: BandScrollGeometrySample.self) { geometry in
+                let raw = geometry.contentOffset.y + geometry.contentInsets.top
+                return BandScrollGeometrySample(
+                    shellOffset: min(max(raw, 0), TopBarMetrics.travel),
+                    rawScrolledDistance: (raw * 10).rounded() / 10,
+                    contentOffsetY: (geometry.contentOffset.y * 10).rounded() / 10,
+                    contentInsetTop: (geometry.contentInsets.top * 10).rounded() / 10
+                )
+            } action: { _, sample in
+                shellBarScroll?.report(sample.shellOffset)
+                BandFocusDiagnosticRecorder.shared.recordGeometry(
+                    sample, positionID: position.viewID(type: String.self))
             }
             .onChange(of: scrollToTop) {
                 withAnimation(.easeOut(duration: 0.25)) {
@@ -1504,6 +1607,251 @@ extension View {
     /// counterpart of `drivesShellBar()`; see `BandDrivesShellBar`.
     func bandDrivesShellBar(position: Binding<ScrollPosition>) -> some View {
         modifier(BandDrivesShellBar(position: position))
+    }
+}
+
+// DIAGNOSTIC-ONLY — remove before any corrective build.
+// The band focus / scroll-settle diagnostic (the parked diagnostic
+// spec, rebased to Run 59 by the Run 60 plan audit): a non-observable
+// recorder that logs the band's focus transitions and settled scroll
+// geometry to LogTap, so the entry mis-rest, the heading clip and
+// the heading-to-card gap can be measured on device instead of
+// theorised about. The recorder is a plain reference type with no
+// observable or view state of any kind; nothing in any view body
+// reads anything it holds, so nothing it does can invalidate a view,
+// feed a layout pass, or alter a focus or scroll decision. Its only
+// outputs are LogTap lines, and its only async act is the snapshot
+// task below, which writes nothing but PLATEAU / SETTLE lines.
+private struct BandScrollGeometrySample: Equatable {
+    /// The clamped value `BandDrivesShellBar` hands the shell bar —
+    /// the standing expression, unchanged.
+    let shellOffset: CGFloat
+    /// contentOffset.y + contentInsets.top, unclamped, rounded to
+    /// 0.1 pt in the transform so sub-tenth layout noise does not
+    /// manufacture samples.
+    let rawScrolledDistance: CGFloat
+    let contentOffsetY: CGFloat
+    let contentInsetTop: CGFloat
+}
+
+private struct BandFocusDiagnosticSection: Equatable {
+    let index: Int
+    /// HomeSection.id — the same string the band's scroll position
+    /// uses as the section's view id.
+    let id: String
+    /// The slot height, or 0 for the one section that renders no
+    /// view (empty .discoverProviders).
+    let frameHeight: CGFloat
+    /// bandSectionHeight's value for the section.
+    let naturalHeight: CGFloat
+    /// The frame BandFocusSection declares since Run 59: the slot
+    /// frame, for every rendered section.
+    let focusFrameHeight: CGFloat
+    /// The horizontal scroller's content height as the band renders
+    /// it (its vertical padding plus the card view).
+    let scrollerContentHeight: CGFloat
+    /// The card-top the centred-content model predicts for this
+    /// section, in section coordinates (Run 60 plan audit, S-C).
+    let predictedCardTop: CGFloat
+}
+
+private struct BandFocusDiagnosticContext: Equatable {
+    let cardScale: CGFloat
+    let bandHeight: CGFloat
+    let slotHeight: CGFloat
+    /// CombinedHomeNotice in the stack: its height is in no table,
+    /// so expected tops are not computable while it stands.
+    let noticePresent: Bool
+    let sections: [BandFocusDiagnosticSection]
+
+    /// The stack's pitch: the slot height plus the LazyVStack's
+    /// 40 pt spacing.
+    var pitch: CGFloat { slotHeight + 40 }
+
+    /// The content-space top of the section at `index`: the stack's
+    /// 12 pt top padding plus every earlier section's frame and
+    /// spacing. Nil while the notice stands (see `noticePresent`).
+    func expectedTop(of index: Int) -> CGFloat? {
+        guard !noticePresent, sections.indices.contains(index) else { return nil }
+        var top: CGFloat = 12
+        for section in sections where section.index < index {
+            top += section.frameHeight + 40
+        }
+        return top
+    }
+}
+
+@MainActor
+private final class BandFocusDiagnosticRecorder {
+    static let shared = BandFocusDiagnosticRecorder()
+    private init() {}
+
+    private var seq = 0
+    private var epoch = 0
+    private var epochOpen = false
+    private var lastContext: BandFocusDiagnosticContext?
+    private var emittedContext: BandFocusDiagnosticContext?
+    private var lastFocusValue: Int?
+    private var focusPath: [String] = []
+    private var focusPathTruncated = false
+    private var latestSample: BandScrollGeometrySample?
+    private var latestPositionID: String?
+    private var positionIDPath: [String] = []
+    private var sampleCount = 0
+    private var lastActivity: TimeInterval = 0
+    private var plateauEmitted = false
+    private var snapshotTask: Task<Void, Never>?
+
+    private func mono() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    private func fmt(_ value: CGFloat) -> String {
+        let rounded = (value * 10).rounded() / 10
+        if rounded == rounded.rounded() { return String(Int(rounded)) }
+        return String(format: "%.1f", rounded)
+    }
+
+    private func fmt(_ value: CGFloat?) -> String {
+        guard let value else { return "nil" }
+        return fmt(value)
+    }
+
+    private func note(_ body: String) {
+        seq += 1
+        LogTap.shared.note("[BandDiag] v=1 \(body) seq=\(seq) mono=\(String(format: "%.3f", mono()))")
+    }
+
+    private func emitConfig(_ context: BandFocusDiagnosticContext) {
+        let sections = context.sections.map { section in
+            "\(section.index){id=\(section.id.debugDescription),frame=\(fmt(section.frameHeight)),natural=\(fmt(section.naturalHeight)),focus=\(fmt(section.focusFrameHeight)),content=\(fmt(section.scrollerContentHeight)),cardTop=\(fmt(section.predictedCardTop))}"
+        }.joined(separator: "; ")
+        note("kind=CONFIG scale=\(fmt(context.cardScale)) band=\(fmt(context.bandHeight)) slot=\(fmt(context.slotHeight)) pitch=\(fmt(context.pitch)) topPad=12 notice=\(context.noticePresent) sections=\"\(sections)\"")
+    }
+
+    /// One app-visible focus transition, from the diagnostic observer
+    /// in tvContentView. Observer only: it assigns nothing outside
+    /// this recorder.
+    func recordFocus(old: Int?, new: Int?,
+                     positionIDAtFocus: String?,
+                     context: BandFocusDiagnosticContext) {
+        lastContext = context
+        if emittedContext != context {
+            emittedContext = context
+            emitConfig(context)
+        }
+        noteActivity()
+        if focusPath.count < 32 {
+            focusPath.append("\(old.map { String($0) } ?? "nil")>\(new.map { String($0) } ?? "nil")")
+        } else {
+            focusPathTruncated = true
+        }
+        lastFocusValue = new
+        if let positionIDAtFocus { notePositionID(positionIDAtFocus) }
+        let oldID = old.flatMap { idx -> String? in
+            context.sections.indices.contains(idx) ? context.sections[idx].id : nil
+        }
+        let newID = new.flatMap { idx -> String? in
+            context.sections.indices.contains(idx) ? context.sections[idx].id : nil
+        }
+        note("kind=FOCUS epoch=\(epoch) old=\(old.map { String($0) } ?? "nil") new=\(new.map { String($0) } ?? "nil") oldID=\(oldID.map { $0.debugDescription } ?? "nil") newID=\(newID.map { $0.debugDescription } ?? "nil") posIDAtFocus=\(positionIDAtFocus.map { $0.debugDescription } ?? "nil")")
+    }
+
+    /// One geometry sample, from BandDrivesShellBar's existing
+    /// callback. Retains only: the latest sample, the latest observed
+    /// position id, the epoch's id path and sample count. Emits
+    /// nothing.
+    func recordGeometry(_ sample: BandScrollGeometrySample, positionID: String?) {
+        let geometryChanged = latestSample.map {
+            $0.rawScrolledDistance != sample.rawScrolledDistance
+                || $0.contentOffsetY != sample.contentOffsetY
+                || $0.contentInsetTop != sample.contentInsetTop
+        } ?? true
+        latestSample = sample
+        if geometryChanged { noteActivity() }
+        if let positionID, notePositionID(positionID) { noteActivity() }
+        if epochOpen { sampleCount += 1 }
+    }
+
+    @discardableResult
+    private func notePositionID(_ id: String) -> Bool {
+        guard id != latestPositionID else { return false }
+        latestPositionID = id
+        if epochOpen, positionIDPath.last != id {
+            positionIDPath.append(id)
+            if positionIDPath.count > 16 {
+                positionIDPath.removeFirst(positionIDPath.count - 16)
+            }
+        }
+        return true
+    }
+
+    private func noteActivity() {
+        if !epochOpen {
+            epoch += 1
+            epochOpen = true
+            focusPath = []
+            focusPathTruncated = false
+            positionIDPath = latestPositionID.map { [$0] } ?? []
+            sampleCount = 0
+            plateauEmitted = false
+            startSnapshotTask()
+        }
+        lastActivity = mono()
+    }
+
+    private func startSnapshotTask() {
+        guard snapshotTask == nil else { return }
+        snapshotTask = Task { @MainActor in
+            while epochOpen {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard epochOpen else { break }
+                let quiet = mono() - lastActivity
+                if quiet < 0.250 { plateauEmitted = false }
+                if quiet >= 0.250, !plateauEmitted {
+                    plateauEmitted = true
+                    emitSnapshot(kind: "PLATEAU", quiet: quiet)
+                }
+                if quiet >= 0.900 {
+                    emitSnapshot(kind: "SETTLE", quiet: quiet)
+                    epochOpen = false
+                }
+            }
+            snapshotTask = nil
+        }
+    }
+
+    private func emitSnapshot(kind: String, quiet: TimeInterval) {
+        var expected: CGFloat?
+        var delta: CGFloat?
+        var sectionTop: CGFloat?
+        var headingClip: CGFloat?
+        var nextTop: CGFloat?
+        var nextOpacity: CGFloat?
+        if let context = lastContext, let sample = latestSample, let focus = lastFocusValue {
+            expected = context.expectedTop(of: focus)
+            if let expected {
+                let d = expected - sample.rawScrolledDistance
+                delta = d
+                // The focused section's top in band coordinates:
+                // 0 at the band's top edge, negative above it.
+                sectionTop = sample.rawScrolledDistance - expected
+                headingClip = min(max(d, 0), 56)
+                // The next rendered section below the focused one,
+                // and its BandBottomFade opacity under the shipped
+                // visible-fraction derivation: the fraction of its
+                // rendered frame inside the band, remapped over the
+                // fade's tenth (Run 57's formula; Run 60 plan audit).
+                if let next = context.sections.first(where: { $0.index > focus && $0.frameHeight > 0 }),
+                   let nextExpected = context.expectedTop(of: next.index) {
+                    let top = nextExpected - sample.rawScrolledDistance
+                    nextTop = top
+                    let visible = max(0, min(top + next.frameHeight, context.bandHeight) - max(top, 0))
+                    let fraction = next.frameHeight > 0 ? visible / next.frameHeight : 0
+                    nextOpacity = min(max((fraction - 0.10) / (1 - 0.10), 0), 1)
+                }
+            }
+        }
+        let path = focusPath.joined(separator: ", ")
+        note("kind=\(kind) epoch=\(epoch) focus=\(lastFocusValue.map { String($0) } ?? "nil") focusPath=\"\(path)\"\(focusPathTruncated ? " pathTruncated=true" : "") posID=\(latestPositionID.map { $0.debugDescription } ?? "nil") posIDPath=\"\(positionIDPath.joined(separator: ">"))\" rawD=\(fmt(latestSample?.rawScrolledDistance)) contentOffsetY=\(fmt(latestSample?.contentOffsetY)) insetTop=\(fmt(latestSample?.contentInsetTop)) expectedD=\(fmt(expected)) delta=\(fmt(delta)) sectionTop=\(fmt(sectionTop)) headingClip=\(fmt(headingClip)) nextTop=\(fmt(nextTop)) nextOpacity=\(fmt(nextOpacity)) samples=\(sampleCount) quietMs=\(Int((quiet * 1000).rounded()))")
     }
 }
 #endif
