@@ -636,7 +636,7 @@ struct HomeView: View {
     /// scrolls the focused row to its top, heading and all, under a fade mask that
     /// hides the rows below it (Run 42 — the rows themselves all render at full
     /// opacity; the crossfade that used to hide them double-exposed them against
-    /// the scroll, see `bandFadeMask`). The band is the page's own scroll view given a one-row window; the
+    /// the scroll, see `bandContentFadeMask`). The band is the page's own scroll view given a one-row window; the
     /// rows' focus and horizontal scrolling machinery is untouched. Their stack was a
     /// plain VStack through Run 43 - deliberately, so the next row down is always
     /// mounted for the focus engine to land on - and Run 44 made it a LazyVStack,
@@ -719,6 +719,14 @@ struct HomeView: View {
                         LazyVStack(alignment: .leading, spacing: 40) {
                             homeSections(vm: vm, slotted: true)
                         }
+                        // Run 54: the no-peek fade lives on the stack itself,
+                        // in content space (see `bandContentFadeMask`). It is
+                        // applied before the stack's own padding, so its
+                        // coordinates are the stack's own: no 12 pt
+                        // top-padding shift in its stops. The rows render
+                        // at full opacity; this is the only thing that
+                        // hides the ones below the focused row.
+                        .mask { bandContentFadeMask(vm: vm) }
                         // Run 48: the sections are the band position's scroll targets,
                         // so it can pin the focused row by its id (see the row-pin
                         // handler below and `bandScrollPosition`).
@@ -727,11 +735,6 @@ struct HomeView: View {
                         .padding(.bottom, 48)
                     }
                     .frame(height: focusInRows ? currentBandHeight : nil)
-                    // Run 42: the no-peek fade, in the band frame's own
-                    // coordinates (see `bandFadeMask`). The rows under it
-                    // render at full opacity; this is the only thing that
-                    // hides them now.
-                    .mask { bandFadeMask(vm: vm) }
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
                     // The rows clip themselves, so nothing spills over the band's edges.
@@ -827,38 +830,100 @@ struct HomeView: View {
         return focused < vm.orderedSections().count - 1
     }
 
-    /// Run 42: the band's bottom fade — the no-peek mechanism that replaces the
-    /// per-row crossfade. It is applied to the band ScrollView's own frame, so
-    /// its coordinates are band-frame space and never move with the scroll
-    /// offset: fully opaque from the band's top down to the focused row's
-    /// bottom edge, fading to transparent over the 40 pt inter-row spacing,
-    /// transparent below — at rest the band shows exactly the focused row,
-    /// with no slice of the next one under it, while every row renders at
-    /// full opacity and the scrollTo glide is the band's only motion. (The
-    /// crossfade it replaces faded rows in and out DURING that glide; Run
-    /// 41's video caught the outgoing and incoming rows half-visible at two
-    /// heights at once — the jitter.) Outside the hero shape the mask is
-    /// plain black, i.e. no mask at all. A mask is a rendering clip, not an
-    /// overlay view: it takes no focus and intercepts no touches. It is
-    /// deliberately NOT animated — it recomputes when the focused section
-    /// changes and otherwise holds still while the scroll moves under it.
+    /// Run 54: the band's bottom fade — the no-peek mechanism — anchored in
+    /// CONTENT space. Runs 42–53 masked the band ScrollView's frame: the
+    /// stops were fractions of the band height measured from the band's
+    /// top, which is the focused row's bottom edge only while the row
+    /// rests at the top. Run 49 removed the pin that used to guarantee
+    /// that, so the frame mask has eaten the focused row's own bottom —
+    /// captions first — by however far the focus engine actually rested
+    /// it (Heston's landscape photos, Runs 51–53). Run 52 tried to repair
+    /// the frame mask by sampling the scroll offset into @State on every
+    /// geometry tick and failed outright — an extremely huge glitch
+    /// scrolling up, the cutoff untouched — and Run 53 reverted it whole.
+    ///
+    /// This mask is applied to the LazyVStack itself, before its padding,
+    /// so it lives in the stack's own coordinates and translates with the
+    /// content: the fade is glued to the focused section's bottom edge at
+    /// every scroll offset, in both directions, and NO scroll offset is
+    /// read by anything. The stops are a pure body-pass function of the
+    /// focused index and the height tables — the inputs the frame mask
+    /// used, plus the slot table Run 47 made exact:
+    ///
+    /// - every rendered section stands `bandSlotHeight` tall in the
+    ///   stack; the one section that renders no view at all, an empty
+    ///   `.discoverProviders`, stands 0 (mirroring `homeSections`, and
+    ///   correcting Run 52's formula, which charged it a full slot);
+    /// - the focused section's bottom edge is the sum of the stack
+    ///   heights and 40 pt spacings above it, plus its own natural
+    ///   height `bandSectionHeight` (its content is top-aligned in its
+    ///   slot, so its bottom is top + natural height, not top + slot);
+    /// - the total is the sum of the stack heights plus the spacings
+    ///   between them;
+    /// - the gradient is opaque to that bottom edge, clears across the
+    ///   next 40 pt (the inter-row spacing, so the fade completes
+    ///   exactly at the next section's top edge), and stays clear.
+    ///
+    /// The one child these tables cannot price is `CombinedHomeNotice`:
+    /// when a server is unreachable it stands in the stack above the
+    /// sections with a height no constant states, so the bottom edge and
+    /// the total are both short by that height plus one spacing while it
+    /// is present — a bounded, constant blind spot, carried knowingly
+    /// (it renders at zero opacity in row mode regardless). Outside the
+    /// hero shape the mask is plain black, i.e. no mask at all. A mask
+    /// is a rendering clip, not an overlay view: it takes no focus and
+    /// intercepts no touches. It is deliberately NOT animated — it
+    /// recomputes when the focused section changes and otherwise holds
+    /// still, which is now correct at every offset, because the mask
+    /// moves with the content instead of assuming where it rests.
     @ViewBuilder
-    private func bandFadeMask(vm: HomeViewModel) -> some View {
+    private func bandContentFadeMask(vm: HomeViewModel) -> some View {
         if focusInRows, let focused = focusedRowIndex,
-           let rowBottom = bandSectionHeight(focused, vm: vm) {
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: min(rowBottom / currentBandHeight, 1)),
-                    .init(color: .clear, location: min((rowBottom + 40) / currentBandHeight, 1)),
-                    .init(color: .clear, location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+           let stops = bandContentFadeStops(focused: focused, vm: vm) {
+            LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
         } else {
             Color.black
         }
+    }
+
+    /// The content-space fade's gradient stops (see
+    /// `bandContentFadeMask`): black at 0 and at the focused section's
+    /// bottom edge, clear 40 pt below it and at the content's end —
+    /// every value a fraction of the stack's total height, accumulated
+    /// over the sections exactly as the stack renders them. Nil when
+    /// the focused section has no height to anchor to (an empty
+    /// providers row can never hold focus, so this is totality, not a
+    /// case).
+    private func bandContentFadeStops(focused: Int, vm: HomeViewModel) -> [Gradient.Stop]? {
+        let sections = vm.orderedSections()
+        guard sections.indices.contains(focused),
+              let focusedHeight = bandSectionHeight(focused, vm: vm),
+              focusedHeight > 0 else { return nil }
+        let slot = bandSlotHeight(vm: vm)
+        // A section's height in the stack: its slot, or 0 for the one
+        // section that renders no view (an empty `.discoverProviders`
+        // — the only section `bandSectionHeight` measures at 0).
+        func stackHeight(of idx: Int) -> CGFloat {
+            (bandSectionHeight(idx, vm: vm) ?? 0) > 0 ? slot : 0
+        }
+        var bottom: CGFloat = 0
+        var total: CGFloat = 0
+        for idx in sections.indices {
+            let height = stackHeight(of: idx)
+            if idx < focused {
+                bottom += height + 40
+            }
+            total += height
+            if idx > 0 { total += 40 }
+        }
+        bottom += focusedHeight
+        guard total > 0 else { return nil }
+        return [
+            .init(color: .black, location: 0),
+            .init(color: .black, location: min(bottom / total, 1)),
+            .init(color: .clear, location: min((bottom + 40) / total, 1)),
+            .init(color: .clear, location: 1)
+        ]
     }
 
     /// Run 42: one band section's height, derived in the layout pass from the
