@@ -1094,9 +1094,9 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
+            .bandFocusSection(enabled: slotted)
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -1156,9 +1156,9 @@ struct HomeView: View {
                 : nil)
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
+            .bandFocusSection(enabled: slotted)
 
         case .tags(let tagRow):
             TagRow(
@@ -1172,9 +1172,9 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
+            .bandFocusSection(enabled: slotted)
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -1200,9 +1200,9 @@ struct HomeView: View {
                 )
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
-                .bandFocusSection(enabled: slotted)
                 .bandBottomFade(enabled: slotted, isActive: focusInRows)
                 .frame(height: slotHeight, alignment: .top)
+                .bandFocusSection(enabled: slotted)
                 }
 
         case .trakt(let row):
@@ -1223,9 +1223,9 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
+            .bandFocusSection(enabled: slotted)
 
         case .libraries(let libraries):
             LibraryRow(
@@ -1243,9 +1243,9 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
-            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
+            .bandFocusSection(enabled: slotted)
         }
         }
     }
@@ -1508,8 +1508,8 @@ extension View {
 }
 #endif
 
-/// Fork edit #8 (Run 57): a focus section for each band section, worn on
-/// the section's NATURAL frame — the second of Run 57's three fixes,
+/// Fork edit #8 (Run 57; placement reconciled in Run 59): a focus
+/// section for each band section — the second of Run 57's three fixes,
 /// aimed at the Run 56 symptom audit's S1 (the first landscape row's
 /// heading clipped at the band's top edge until a left/right press) and
 /// S3 (a down-press from that row skipping a whole row).
@@ -1527,17 +1527,28 @@ extension View {
 /// row — this is the section-level group above it, heading and row
 /// together).
 ///
-/// The placement is the point: the modifier is applied to the section
-/// view itself, INSIDE the uniform slot frame (before the `.frame` in
-/// each `homeSections` chain), so the focus section's frame is the
-/// section's natural frame — heading plus row at the section kind's own
-/// height — and NOT the 609/510 pt slot. The slot's dead tail (166 pt
-/// of empty frame under a landscape section's content) is a named
-/// suspect in the skip: geometry the engine reads as focus-relevant
-/// space belonging to this section, reaching toward the section after
-/// next. Hugging the natural frame removes that reach without touching
-/// the slot layout itself — slots, section order, and focus handlers
-/// are all exactly as they were.
+/// The placement is the point — and it changed in Run 59. Run 57
+/// applied the modifier to the section view itself, INSIDE the uniform
+/// slot frame (before the `.frame` in each `homeSections` chain), so
+/// the focus section's frame was the section's natural frame — heading
+/// plus row at the section kind's own height — and NOT the 609/510 pt
+/// slot. The Run 58 plan audit (§P3) found the asymmetry that
+/// placement created: for poster sections the two frames coincide
+/// (609 = 609, a geometric no-op, and no poster entry was ever
+/// flagged), but for landscape and tile sections the focus section
+/// declared a 442.6/370.6 pt frame inside the placed 609 pt slot,
+/// while the band's scroll targets are the PLACED slot views
+/// (`.scrollTargetLayout()`) — on those hops the engine held two
+/// frames for one section, the audit's leading candidate for the
+/// residual landscape entry hitch (P3) that survived Run 57. Run 59
+/// moves the modifier AFTER the `.frame` in each chain, so the focus
+/// section's frame IS the placed slot frame, identical to the frame
+/// the scroll target uses for the same section — one frame per
+/// section, for every kind. The band's fade keeps the natural frame:
+/// `BandBottomFade` still sits inside the slot on the section view
+/// itself, exactly where Run 57 put it; only this modifier moved.
+/// Slots, section order, and focus handlers are all exactly as they
+/// were.
 ///
 /// Gated exactly as the band's fade is: `enabled` is the sections'
 /// `slotted` flag, which only the tvOS band passes, so the iOS page's
