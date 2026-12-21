@@ -1036,6 +1036,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
 
@@ -1094,6 +1095,7 @@ struct HomeView: View {
                 : nil)
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
 
@@ -1109,6 +1111,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
 
@@ -1136,6 +1139,7 @@ struct HomeView: View {
                 )
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
+                .bandFocusSection(enabled: slotted)
                 .bandBottomFade(enabled: slotted, isActive: focusInRows)
                 .frame(height: slotHeight, alignment: .top)
                 }
@@ -1158,6 +1162,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
 
@@ -1177,6 +1182,7 @@ struct HomeView: View {
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
+            .bandFocusSection(enabled: slotted)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
             .frame(height: slotHeight, alignment: .top)
         }
@@ -1440,6 +1446,64 @@ extension View {
     }
 }
 #endif
+
+/// Fork edit #8 (Run 57): a focus section for each band section, worn on
+/// the section's NATURAL frame — the second of Run 57's three fixes,
+/// aimed at the Run 56 symptom audit's S1 (the first landscape row's
+/// heading clipped at the band's top edge until a left/right press) and
+/// S3 (a down-press from that row skipping a whole row).
+///
+/// `.focusSection()` is Apple's documented remedy for both halves of
+/// that pair: the focus engine scrolls a focus section into view AS A
+/// UNIT as focus enters it — the heading included, where the bare engine
+/// guarantees only the focused card's reveal, and the heading is a
+/// non-focusable sibling 88 pt above the card (audit S1) — and it
+/// directs directional focus INTO the group, delivering it to the
+/// nearest focusable descendant in the direction of travel, instead of
+/// resolving the move purely geometrically past the group (audit S3;
+/// the rows' own `focusSectionCompat()` on their scrollers, upstream's
+/// Sodalite#80 fix, guards the same failure one level down, inside the
+/// row — this is the section-level group above it, heading and row
+/// together).
+///
+/// The placement is the point: the modifier is applied to the section
+/// view itself, INSIDE the uniform slot frame (before the `.frame` in
+/// each `homeSections` chain), so the focus section's frame is the
+/// section's natural frame — heading plus row at the section kind's own
+/// height — and NOT the 609/510 pt slot. The slot's dead tail (166 pt
+/// of empty frame under a landscape section's content) is a named
+/// suspect in the skip: geometry the engine reads as focus-relevant
+/// space belonging to this section, reaching toward the section after
+/// next. Hugging the natural frame removes that reach without touching
+/// the slot layout itself — slots, section order, and focus handlers
+/// are all exactly as they were.
+///
+/// Gated exactly as the band's fade is: `enabled` is the sections'
+/// `slotted` flag, which only the tvOS band passes, so the iOS page's
+/// sections never carry it; and the modifier applies
+/// `focusSectionCompat()`, the codebase's own tvOS-only shim, so the
+/// platform gate holds even where the flag would not. It changes no
+/// layout, writes no state, and runs no handler — it only declares a
+/// focus environment over a frame that already exists.
+private struct BandFocusSection: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.focusSectionCompat()
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Applies the band's per-section focus section (Run 57); see
+    /// `BandFocusSection`.
+    func bandFocusSection(enabled: Bool) -> some View {
+        modifier(BandFocusSection(enabled: enabled))
+    }
+}
 
 /// Fork edit #8 (Run 56; re-keyed Run 57): the tvOS band's per-section
 /// bottom fade — the FADE half of the split that replaced the Run 42–55
