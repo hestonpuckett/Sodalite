@@ -229,7 +229,8 @@ struct HomeView: View {
                 // keep their own backdrop mount in FilteredGridView,
                 // untouched.
                 FocusHeroBackdrop(item: browseFocusItem, catalog: browseFocusCatalog,
-                                  artworkURL: browseFocusArtwork)
+                                  artworkURL: browseFocusArtwork,
+                                  rowKey: focusedRowIndex)
                     .ignoresSafeArea()
             }
             // Home runs full width under the sidebar rail and makes room for it here; the banner's
@@ -795,7 +796,8 @@ struct HomeView: View {
                         // while this block, then gated on its own pair of debounced
                         // states inside the carousel's ZStack, never painted).
                         FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
-                                      isActive: focusInRows)
+                                      isActive: focusInRows,
+                                      rowKey: focusedRowIndex)
                             .padding(.leading, 48)
                             .padding(.top, 116)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

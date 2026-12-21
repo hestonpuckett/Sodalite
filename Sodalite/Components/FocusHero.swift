@@ -35,6 +35,13 @@ struct FocusHeroBackdrop: View {
     /// (a genre, provider or library tile, Run 29): the tile's own art under the same
     /// ambient treatment, sharp layer included. Only read when both are nil.
     var artworkURL: URL? = nil
+    /// Fork edit #8 (Run 58, P4): the index of the Home section focus
+    /// currently sits in, passed by Home so `settle()` can tell a row
+    /// change from a move within the row and pick its hold accordingly.
+    /// Nil — the library grid mounts this view without one — means no
+    /// row concept: every settle takes the long hold, exactly as
+    /// before Run 58.
+    var rowKey: Int? = nil
 
     @Environment(\.dependencies) private var dependencies
 
@@ -56,6 +63,12 @@ struct FocusHeroBackdrop: View {
     }
 
     @State private var layers: [Layer] = []
+
+    /// The row key of the last settle this view completed (Run 58, P4).
+    /// Written only by `settle()` itself, after its sleep, beside the
+    /// `layers` writes; read only at the next settle's start to pick
+    /// the hold. No layout, focus or scroll path ever reads it.
+    @State private var lastSettledRowKey: Int? = nil
 
     var body: some View {
         #if os(tvOS)
@@ -167,9 +180,30 @@ struct FocusHeroBackdrop: View {
     /// at 350 ms the crossfade's opening frames land exactly as the ~0.35 s glide
     /// ends. At 650 ms the fade runs ~650–1000 ms, clear of the glide. The scrim
     /// settle below shares this clock and moved with it.
+    /// Run 58 (P4): the hold is chosen per settle, by row. Home passes
+    /// the focused section's index as `rowKey`; a settle whose row
+    /// matches the last settled row — a left/right move within the
+    /// row — holds only 120 ms: there is no vertical glide for the
+    /// crossfade to fight on a horizontal hop, 120 sits below Run 31's
+    /// 200 ms trip point and under a fast run's inter-press interval
+    /// (so a run still cancels every task and only the resting title
+    /// loads), and same-row art is usually already in the
+    /// prefetch-warmed cache. A row change, the first settle, and a
+    /// nil row key keep the 650 ms hold exactly as Run 50 set it. The
+    /// bookkeeping (`lastSettledRowKey`) is written only here, after
+    /// the sleep, beside the `layers` writes — a timing decision
+    /// inside the settle task; nothing in layout, focus or scroll
+    /// reads it. The scrim settle in `FocusHeroInfo` runs the
+    /// identical rule on the identical values, per Run 50's pairing.
     private func settle() async {
-        try? await Task.sleep(for: .milliseconds(650))
+        // Run 58 (P4): pick the hold before sleeping — same row as the
+        // last settle takes the short hold; anything else the long one.
+        let row = rowKey
+        let hold: Duration = row != nil && row == lastSettledRowKey
+            ? .milliseconds(120) : .milliseconds(650)
+        try? await Task.sleep(for: hold)
         guard !Task.isCancelled else { return }
+        lastSettledRowKey = row
         let key = settleKey
         // Resolve the focused source's art: a real backdrop paints the sharp layer over
         // the field; a poster alone is the field only, for a library item and a Trakt
@@ -251,6 +285,13 @@ struct FocusHeroInfo: View {
     /// title). Keeping the delay in the caller leaves this view with exactly one gate —
     /// active, with an item — instead of a second debounced state of its own.
     var isActive: Bool = true
+    /// Fork edit #8 (Run 58, P4): the index of the Home section focus
+    /// currently sits in, passed by Home so `settleScrim()` can tell a
+    /// row change from a move within the row — the backdrop's rule, on
+    /// the same values. Nil — the library grid mounts this view
+    /// without one — means every settle takes the long hold, exactly
+    /// as before Run 58.
+    var rowKey: Int? = nil
 
     /// The overview's line cap (Run 58, P1): two lines at the large card
     /// scale, three at the standard scale. The Run 58 plan audit found
@@ -296,6 +337,12 @@ struct FocusHeroInfo: View {
     /// the clean no-panel look the hero has always had. Run 32 rescoped the
     /// panel to the facts group alone (see `scrimPanel`).
     @State private var infoScrimVisible = false
+    /// The row key of the last scrim settle this view completed
+    /// (Run 58, P4). Written only by `settleScrim()` itself, beside
+    /// the `infoScrimVisible` writes; read only at the next settle's
+    /// start to pick the hold. No layout, focus or scroll path
+    /// reads it.
+    @State private var lastSettledRowKey: Int? = nil
 
     /// The overview the block shows for `item`: the payload's own now that the row
     /// field set carries it (Run 28), else the fetched detail's when it belongs to
@@ -440,11 +487,32 @@ struct FocusHeroInfo: View {
     /// Run 50: the shared hold rose from 350 ms to 650 ms — this clock moves
     /// with the backdrop's, never separately, or the verdict could fire at the
     /// glide's end against an image the delayed backdrop has not loaded yet.
+    /// Run 58 (P4): both clocks now choose the hold by row, together —
+    /// a same-row settle (a left/right move) holds 120 ms; a row
+    /// change, the first settle, and a nil row key hold 650 ms. The
+    /// rule and the values are the backdrop's own
+    /// (`FocusHeroBackdrop.settle`), so a verdict can never land on a
+    /// different tier than the backdrop it judges; the bookkeeping is
+    /// written here, beside the `infoScrimVisible` writes, and read
+    /// nowhere else.
     private func settleScrim() async {
         let key = scrimSettleKey
-        guard key != "none" else { infoScrimVisible = false; return }
-        try? await Task.sleep(for: .milliseconds(650))
+        // Run 58 (P4): the backdrop's row rule — same row as the last
+        // settle takes the short hold; anything else the long one. The
+        // "none" path (tile focus: no panel stands) records the row
+        // too, so a later item settle is judged against where the
+        // scrim last stood.
+        let row = rowKey
+        guard key != "none" else {
+            infoScrimVisible = false
+            lastSettledRowKey = row
+            return
+        }
+        let hold: Duration = row != nil && row == lastSettledRowKey
+            ? .milliseconds(120) : .milliseconds(650)
+        try? await Task.sleep(for: hold)
         guard !Task.isCancelled, scrimSettleKey == key else { return }
+        lastSettledRowKey = row
         let service = dependencies.jellyfinImageService
         let url: URL?
         if let item {
