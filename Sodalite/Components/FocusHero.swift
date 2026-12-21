@@ -429,8 +429,11 @@ struct FocusHeroInfo: View {
     /// own 0.3 s clock (see the animation keyed on `infoScrimVisible` in the
     /// body). The outset is 20 pt at the top, 26 pt on the sides and a shorter
     /// 18 pt at the bottom. The top outset works against the blocks' outer
-    /// logo-to-facts spacing (24 since Run 58; 32 in Runs 51–57): the
-    /// panel's top edge now clears the logo slot's bottom by 4 pt —
+    /// logo-to-facts spacing (16 since Run 60's S-B stack; 24 in
+    /// Run 58; 32 in Runs 51–57): the panel's top edge now stands
+    /// 4 pt into the logo slot's bottom strip — the audit's priced
+    /// trade, meeting only empty slot space or a tall logo's lowest
+    /// ink, never text; through Run 59 it cleared the slot by 4 pt —
     /// before Run 51 the pair was
     /// spacing 14 against a −26 outset, so the panel reached 12 pt INTO the
     /// logo's strip, masked only by the logos' own transparent bottom
@@ -575,17 +578,32 @@ struct FocusHeroInfo: View {
         // panel's top edge stands 4 pt clear, and the 8 pt joins the
         // overview cap and the band trim in closing the episode block's
         // overlap of the focused row's heading.
-        return VStack(alignment: .leading, spacing: 24) {
+        // Run 60 (S-B): the spacing is 16 and the facts group's is 8 —
+        // the Run 60 plan audit repriced the episode block at 359 pt
+        // (the subLine below is a .title3 line box, 56, not the ~40
+        // the earlier stacks carried), and this tightening joins the
+        // band clamp (640 → 630) and the hero top padding (116 → 114)
+        // in the stack that clears it. Against the same outset the
+        // panel's top edge now stands 4 pt into the logo slot's
+        // bottom strip — empty slot space, or the lowest 4 pt of a
+        // tall logo's ink; it cannot touch any text, the facts group
+        // being below the panel's top edge by construction (see
+        // `scrimPanel`).
+        return VStack(alignment: .leading, spacing: 16) {
             logoOrTitle(for: item, policy: policy)
             // The facts group (Run 32): the episode line, the metadata row and
             // the overview in their own stack, the scrim's whole remit — the
             // logo stands above it, outside the panel, and the panel takes
             // this group's own width rather than the block's.
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
                 if let subLine = subLine(for: item, policy: policy) {
+                    // Run 60 (S-B): capped at one line — a long episode
+                    // name left uncapped could wrap and add a whole
+                    // second 56 pt .title3 line box to the block.
                     Text(subLine)
                         .font(.title3)
                         .fontWeight(.semibold)
+                        .lineLimit(1)
                 }
                 ItemMetadataRow(item: item, extras: metaExtras(for: item),
                                 badges: qualityBadges(for: item))
@@ -722,15 +740,17 @@ struct FocusHeroInfo: View {
         // Run 51: outer spacing 32, matching the library block — the same
         // logo-to-panel clearance (see `scrimPanel`). Run 58 (P1): 24,
         // matching the library block again, and the overview below takes
-        // the same scale-conditional cap (`overviewLineLimit`).
-        VStack(alignment: .leading, spacing: 24) {
+        // the same scale-conditional cap (`overviewLineLimit`). Run 60
+        // (S-B): 16, and the facts group's 8 — matching the library
+        // block again.
+        VStack(alignment: .leading, spacing: 16) {
             catalogLogoOrTitle(for: entry)
             // The facts group (Run 32), in the library block's shape: the
             // facts line and the overview carry the scrim between them, the
             // logo outside it. An entry carrying neither has no group — and
             // no empty panel standing where its facts would be.
             if catalogMetaLine(for: entry) != nil || !(entry.overview ?? "").isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
                     if let line = catalogMetaLine(for: entry) {
                         Text(line)
                             .font(.subheadline)

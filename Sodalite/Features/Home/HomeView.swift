@@ -111,8 +111,8 @@ struct HomeView: View {
     /// height — 580 pt, tall enough for a poster row with its heading and
     /// captions, with air under shorter landscape rows; the hero zone takes
     /// whatever of the screen is left. At larger card scales the band grows
-    /// linearly with the cards, clamped at 640 pt (660 in Run 57, 700
-    /// through Run 56): Run 57's hero move-down took 40 pt off the clamp
+    /// linearly with the cards, clamped at 630 pt (640 in Run 58, 660 in
+    /// Run 57, 700 through Run 56): Run 57's hero move-down took 40 pt off the clamp
     /// and gave it to the hero zone, so the top-anchored block's padding
     /// could rise far enough to clear the shell-bar pill (see the mount
     /// in `tvContentView`), and Run 58's P1 stack takes 20 more — the
@@ -123,15 +123,18 @@ struct HomeView: View {
     /// row's heading. The trim is clamp-side only — the standard scale
     /// still returns 580 above, untouched — and the clamp's floors
     /// survive it: a focused section's slot bottom reaches 621 pt in
-    /// band coordinates, 19 pt inside the 640 frame, and the next
+    /// band coordinates, 9 pt inside the 630 frame, and the next
     /// section's top (649) now stands below the frame's bottom edge
     /// entirely, so the Run 57 fraction fade reads no sliver at all at
     /// rest. An unusually tall row still cannot squeeze the hero zone
-    /// off the screen — the zone keeps 440 pt at the larger scale.
+    /// off the screen — the zone keeps 450 pt at the larger scale
+    /// (440 through Run 59; Run 60's S-B stack takes 10 more off the
+    /// clamp, 640 to 630, for the repriced episode block — see the
+    /// hero mount note in `tvContentView`).
     private var currentBandHeight: CGFloat {
         let scale = dependencies.appearancePreferences.cardScale
         guard scale > 1 else { return 580 }
-        return min(580 * scale, 640)
+        return min(580 * scale, 630)
     }
 
     /// The card whose show a menu asked to wipe; the alert below confirms before anything is sent.
@@ -782,6 +785,23 @@ struct HomeView: View {
         // ~12 pt clear at first-row rest — and the panel foot (≈468)
         // stands ~72 pt clear of the first row's cards (band y 100).
         // The movie block (≈279) ends inside the zone outright.
+        // Run 60 (S-B): the Run 60 plan audit repriced the episode block
+        // once more - 359, not 334: the subLine is a .title3 line box
+        // (56, not the ~40 the earlier stacks carried), the overview's
+        // line pitch measures 33, not ~29, and the metadata row stands
+        // ~35 - so at Run 59 the episode overview's last line struck
+        // the focused heading's glyph band by ~25 pt even at a
+        // canonical rest. The closing stack is Heston's pick of the
+        // audit's stacks: the band clamp 640 → 630 above, the hero
+        // blocks' outer spacing 24 → 16 and facts-group spacing
+        // 14 → 8, the subLine capped at one line (all in FocusHero),
+        // and this padding taking the last 2 pt of the shell-pill
+        // budget (116 → 114), standing the block's top exactly at the
+        // pill's bottom edge (screen y 114) - the move-down audit's
+        // floor. The audit prices the stack at ~7 pt of clearance for
+        // the episode block at a canonical rest, episode overviews
+        // keeping both their lines; movie heroes, already clear by
+        // ~45 pt, gain the same points.
         return ScrollViewReader { proxy in
             GeometryReader { geo in
                 VStack(spacing: 0) {
@@ -799,7 +819,7 @@ struct HomeView: View {
                                       isActive: focusInRows,
                                       rowKey: focusedRowIndex)
                             .padding(.leading, 48)
-                            .padding(.top, 116)
+                            .padding(.top, 114)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
