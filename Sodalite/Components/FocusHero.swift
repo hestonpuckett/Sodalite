@@ -232,7 +232,7 @@ struct FocusHeroBackdrop: View {
 /// The hero's info block: the item's Logo image (the series' logo for an episode or a season)
 /// or its title in large bold text when it has no logo, an episode/season line where one
 /// applies, the shared metadata row (year · runtime · rating · star score, with the S/E token
-/// appended for episodes), and the overview cut to three lines. Elements the item does not
+/// appended for episodes), and the overview cut to three lines (two at the large card scale since Run 58). Elements the item does not
 /// carry are simply left out. A spoiler-veiled item keeps its veil: the title goes through the
 /// spoiler policy and a veiled overview is not shown.
 struct FocusHeroInfo: View {
@@ -251,6 +251,22 @@ struct FocusHeroInfo: View {
     /// title). Keeping the delay in the caller leaves this view with exactly one gate —
     /// active, with an item — instead of a second debounced state of its own.
     var isActive: Bool = true
+
+    /// The overview's line cap (Run 58, P1): two lines at the large card
+    /// scale, three at the standard scale. The Run 58 plan audit found
+    /// the hero block the Run 57 move-down was priced on (~312 pt) was
+    /// the movie block — an episode hero's episode line never entered
+    /// it — so at 1.3 the tallest block's third overview line printed
+    /// over the focused row's heading. Capping the overview at the
+    /// large scale is the closing stack's largest single lever
+    /// (~33 pt); the logo keeps its full 150 pt slot — the shrink
+    /// Heston rejected was the logo's, not the overview's.
+    /// `cardScale` is binary (1.0 or 1.3, from the large-cards
+    /// preference), and both of this view's mounts are tvOS hero
+    /// mounts, so the cap reaches the Home and grid heroes only.
+    private var overviewLineLimit: Int {
+        dependencies.appearancePreferences.cardScale > 1 ? 2 : 3
+    }
 
     @Environment(\.dependencies) private var dependencies
     @Environment(\.appState) private var appState
@@ -366,8 +382,9 @@ struct FocusHeroInfo: View {
     /// own 0.3 s clock (see the animation keyed on `infoScrimVisible` in the
     /// body). The outset is 20 pt at the top, 26 pt on the sides and a shorter
     /// 18 pt at the bottom. The top outset works against the blocks' outer
-    /// logo-to-facts spacing (32 since Run 51): the panel's top edge now
-    /// clears the logo slot's bottom by 12 pt — before Run 51 the pair was
+    /// logo-to-facts spacing (24 since Run 58; 32 in Runs 51–57): the
+    /// panel's top edge now clears the logo slot's bottom by 4 pt —
+    /// before Run 51 the pair was
     /// spacing 14 against a −26 outset, so the panel reached 12 pt INTO the
     /// logo's strip, masked only by the logos' own transparent bottom
     /// margins (Heston's Snoopy photo, where the panel all but touched the
@@ -375,15 +392,17 @@ struct FocusHeroInfo: View {
     /// facts group is the block's lowest element, and since Run 51 the block
     /// is top-anchored in Home's hero zone. Run 57's move-down raised the
     /// top margin to 116 at both scales and trimmed the 1.3 band clamp to
-    /// 660 (zone 420), so the tightest geometry — an episode hero at the
-    /// 1.3 scale, the tallest block (logo, episode line, facts, three
-    /// overview lines, ~312 pt after Run 51's spacing growth) — now puts
-    /// the panel's foot (116 + ~312 + 18 ≈ 446) ~26 pt PAST the zone's
-    /// bottom, into the band's top strip: 12 pt of the stack's empty top
-    /// padding and ~14 pt of the first row's heading strip, which the band
-    /// paints over, with the first row's cards (band y 100) still 74 pt
-    /// clear. At the standard scale the foot (≈446) clears the band by
-    /// ~54 pt inside the 500 pt zone. (Through Run 56 the margin was 24 pt
+    /// 660 (zone 420); Run 58's P1 stack — the overview capped at two
+    /// lines at the large scale, the clamp trimmed again to 640 (zone
+    /// 440), the outer spacing 32 → 24 — repriced the tightest geometry
+    /// against the Run 58 audit's corrected block: an episode hero at
+    /// 1.3 now stands ≈334 pt, so the panel's foot (116 + 334 + 18
+    /// ≈ 468) stands ~28 pt past the 440 zone, into the band's top
+    /// strip the band paints over, with the first row's cards (band
+    /// y 100) still ~72 pt clear — and the overview's own last line
+    /// ends at band y ≈10, flush with the heading glyph band's top
+    /// and clear of its glyphs. At the standard scale every variant's
+    /// text stays inside the 500 pt zone. (Through Run 56 the margin was 24 pt
     /// and the foot cleared by ~26 pt at 1.3 and ~146 pt at 1.0 — with the
     /// logo slot's top 90 pt behind the shell-bar pill, the defect Run 57
     /// trades this overhang to fix.) In the
@@ -484,7 +503,11 @@ struct FocusHeroInfo: View {
         // Run 51: the OUTER spacing is 32, not the facts group's 14 — against
         // the scrim's −20 top outset it leaves the panel's top edge 12 pt
         // clear of the logo slot's bottom (see `scrimPanel`).
-        return VStack(alignment: .leading, spacing: 32) {
+        // Run 58 (P1): the spacing is 24 — against the same outset the
+        // panel's top edge stands 4 pt clear, and the 8 pt joins the
+        // overview cap and the band trim in closing the episode block's
+        // overlap of the focused row's heading.
+        return VStack(alignment: .leading, spacing: 24) {
             logoOrTitle(for: item, policy: policy)
             // The facts group (Run 32): the episode line, the metadata row and
             // the overview in their own stack, the scrim's whole remit — the
@@ -503,7 +526,7 @@ struct FocusHeroInfo: View {
                     Text(overview)
                         .font(.body)
                         .foregroundStyle(.primary.opacity(0.92))
-                        .lineLimit(3)
+                        .lineLimit(overviewLineLimit)
                         .frame(maxWidth: 780, alignment: .leading)
                 }
             }
@@ -629,8 +652,10 @@ struct FocusHeroInfo: View {
     /// title Heston does not own, so there is no copy to describe.
     private func catalogBlock(for entry: TraktListItem) -> some View {
         // Run 51: outer spacing 32, matching the library block — the same
-        // logo-to-panel clearance (see `scrimPanel`).
-        VStack(alignment: .leading, spacing: 32) {
+        // logo-to-panel clearance (see `scrimPanel`). Run 58 (P1): 24,
+        // matching the library block again, and the overview below takes
+        // the same scale-conditional cap (`overviewLineLimit`).
+        VStack(alignment: .leading, spacing: 24) {
             catalogLogoOrTitle(for: entry)
             // The facts group (Run 32), in the library block's shape: the
             // facts line and the overview carry the scrim between them, the
@@ -647,7 +672,7 @@ struct FocusHeroInfo: View {
                         Text(overview)
                             .font(.body)
                             .foregroundStyle(.primary.opacity(0.92))
-                            .lineLimit(3)
+                            .lineLimit(overviewLineLimit)
                             .frame(maxWidth: 780, alignment: .leading)
                     }
                 }

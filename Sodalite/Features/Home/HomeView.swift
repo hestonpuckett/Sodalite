@@ -111,22 +111,27 @@ struct HomeView: View {
     /// height — 580 pt, tall enough for a poster row with its heading and
     /// captions, with air under shorter landscape rows; the hero zone takes
     /// whatever of the screen is left. At larger card scales the band grows
-    /// linearly with the cards, clamped at 660 pt (700 through Run 56):
-    /// Run 57's hero move-down takes 40 pt off the clamp and gives it to
-    /// the hero zone, so the top-anchored block's padding can rise far
-    /// enough to clear the shell-bar pill (see the mount in
-    /// `tvContentView`). The trim is clamp-side only — the standard scale
+    /// linearly with the cards, clamped at 640 pt (660 in Run 57, 700
+    /// through Run 56): Run 57's hero move-down took 40 pt off the clamp
+    /// and gave it to the hero zone, so the top-anchored block's padding
+    /// could rise far enough to clear the shell-bar pill (see the mount
+    /// in `tvContentView`), and Run 58's P1 stack takes 20 more — the
+    /// Run 58 plan audit found the ~312 figure the move-down was priced
+    /// on was the movie block (an episode hero stands ~375 at three
+    /// overview lines), and the corrected episode block needed the zone
+    /// at 440 for its overview's last line to end clear of the focused
+    /// row's heading. The trim is clamp-side only — the standard scale
     /// still returns 580 above, untouched — and the clamp's floors
-    /// survive it, per the move-down audit: a focused section's slot
-    /// bottom reaches 621 pt in band coordinates, 39 pt inside the 660
-    /// frame, and the next section's rest sliver inside the frame
-    /// shrinks to 11 pt, which the Run 57 fraction fade reads as absent.
-    /// An unusually tall row still cannot squeeze the hero zone off the
-    /// screen — the zone keeps 420 pt at the larger scale.
+    /// survive it: a focused section's slot bottom reaches 621 pt in
+    /// band coordinates, 19 pt inside the 640 frame, and the next
+    /// section's top (649) now stands below the frame's bottom edge
+    /// entirely, so the Run 57 fraction fade reads no sliver at all at
+    /// rest. An unusually tall row still cannot squeeze the hero zone
+    /// off the screen — the zone keeps 440 pt at the larger scale.
     private var currentBandHeight: CGFloat {
         let scale = dependencies.appearancePreferences.cardScale
         guard scale > 1 else { return 580 }
-        return min(580 * scale, 660)
+        return min(580 * scale, 640)
     }
 
     /// The card whose show a menu asked to wipe; the alert below confirms before anything is sent.
@@ -716,7 +721,8 @@ struct HomeView: View {
     /// present. A departing section now fades across its whole visible
     /// exit in either direction; the focused section at rest stands at
     /// fraction 1 (opacity 1); and the next section's rest sliver —
-    /// 11 pt of its frame at 1.3 since Run 57's band trim, 30 pt at 1.0 —
+    /// none at all at 1.3 since Run 58's band trim (its top, at 649,
+    /// stands below the 640 frame's bottom edge), 30 pt at 1.0 —
     /// sits under the tenth and reads as absent. No state, no geometry
     /// callbacks, nothing measured for rendering: the effect is a post-layout function of position alone.
     /// iOS keeps the single
@@ -760,6 +766,21 @@ struct HomeView: View {
         // one mount value, so the library and Trakt catalog blocks —
         // both rendered inside this single `FocusHeroInfo` mount — move
         // down together by construction.
+        // Run 58 (P1): the Run 58 plan audit repriced the block — the
+        // ~312 was the MOVIE block; an episode hero's episode line
+        // (subLine plus its spacing, ~52–70 pt) never entered it, so
+        // the episode block stands ~375 at three overview lines and
+        // its third line printed over the focused row's heading. The
+        // closing stack: the overview capped at two lines at the large
+        // scale only (FocusHero's `overviewLineLimit`), 20 more points
+        // of band clamp (660 → 640 in `currentBandHeight`, zone 440),
+        // and the blocks' outer spacing 32 → 24. At the audit's centre
+        // estimates the episode block now stands ≈334: its last
+        // overview line's box bottom lands at band y ≈10 — flush with
+        // the focused heading's glyph-band top at a scrolled-to rest,
+        // ~12 pt clear at first-row rest — and the panel foot (≈468)
+        // stands ~72 pt clear of the first row's cards (band y 100).
+        // The movie block (≈279) ends inside the zone outright.
         return ScrollViewReader { proxy in
             GeometryReader { geo in
                 VStack(spacing: 0) {
@@ -1568,9 +1589,10 @@ extension View {
 /// the guarantees are the ones Run 56 chose, reached by the fraction
 /// instead of the window: the focused section stands wholly inside the
 /// band (fraction 1, opacity 1, any section kind, either card scale),
-/// and the next section's sliver inside the frame — 11 pt of its frame
-/// at 1.3 since Run 57's band trim (fraction at most 0.03), 30 pt at
-/// 1.0 (at most 0.10, the tiles row) — sits at or under
+/// and the next section's sliver inside the frame — none at all at
+/// 1.3 since Run 58's band trim (its top stands at 649, below the
+/// 640 frame's bottom edge; fraction 0), 30 pt at 1.0 (at most 0.10,
+/// the tiles row) — sits at or under
 /// `invisibleFraction` and remaps to exactly 0: the no-peek rule, by
 /// construction rather than by measuring where the scroll came to
 /// rest. The honest cost, named in the S2 audit: a section in transit
