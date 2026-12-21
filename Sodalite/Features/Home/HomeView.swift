@@ -1055,7 +1055,19 @@ struct HomeView: View {
     /// tvOS band passes `slotted`, and each section below then carries one extra
     /// `.frame` line pinning it to the uniform slot height from `bandSlotHeight`;
     /// with `slotted` off the frame's height is nil and constrains nothing, so the
-    /// iOS page's rows keep their natural heights exactly as before.)
+    /// iOS page's rows keep their natural heights exactly as before. Run 60 (S-C):
+    /// each section also carries `.fixedSize(horizontal: false, vertical: true)`
+    /// between the fade and the slot frame. The Run 60 plan audit found the slot's
+    /// fixed height was being proposed to the section's own stack, whose one
+    /// greedy child - the horizontal scroller - absorbed the remainder and
+    /// centred its shorter content in it, inflating the heading-to-card gap by
+    /// half the slack (landscape +87 pt, tiles +119 pt, poster +0) over the
+    /// priced values. The fixed size makes the section report its natural
+    /// height to the slot frame instead; the frame still reports the full slot
+    /// to the stack, so pitch, scroll targets and the Run 59 focus section are
+    /// untouched, the fade's denominator returns to the natural heights its
+    /// arithmetic was designed on, and with `slotted` off the frame already
+    /// proposes the natural height, so the iOS page is unchanged.)
     @ViewBuilder
     private func homeSections(vm: HomeViewModel, slotted: Bool = false) -> some View {
         // Run 47: the uniform slot height, computed once for the whole pass
@@ -1095,6 +1107,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
 
@@ -1157,6 +1170,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
 
@@ -1173,6 +1187,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
 
@@ -1201,6 +1216,7 @@ struct HomeView: View {
                 .focused($focusedRowIndex, equals: idx)
                 .id(section.id)
                 .bandBottomFade(enabled: slotted, isActive: focusInRows)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(height: slotHeight, alignment: .top)
                 .bandFocusSection(enabled: slotted)
                 }
@@ -1224,6 +1240,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
 
@@ -1244,6 +1261,7 @@ struct HomeView: View {
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
             .bandBottomFade(enabled: slotted, isActive: focusInRows)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
         }
