@@ -834,7 +834,7 @@ struct HomeView: View {
                         // so it can pin the focused row by its id (see the row-pin
                         // handler below and `bandScrollPosition`).
                         .scrollTargetLayout()
-                        .padding(.top, 12)
+                        .padding(.top, 34)
                         .padding(.bottom, 48)
                     }
                     .frame(height: focusInRows ? currentBandHeight : nil)
