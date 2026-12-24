@@ -773,7 +773,7 @@ struct HomeHeroCarousel: View {
 
     private static var logoColumn: CGSize {
         #if os(tvOS)
-        CGSize(width: 680, height: 170)
+        CGSize(width: 1140, height: 240)
         #else
         CGSize(width: 420, height: 130)
         #endif
