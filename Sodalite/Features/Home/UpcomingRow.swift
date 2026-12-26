@@ -17,6 +17,13 @@ struct UpcomingRow: View {
     /// value, where the focus lift's reach is larger and buys the
     /// heading nothing.
     var scrollerTopPadding: CGFloat? = nil
+    /// Run 63: the tvOS band allots the heading this much less than its
+    /// full 56 pt line box — the glyphs still render the whole box,
+    /// top-aligned and unclipped — so the heading-to-card distance
+    /// becomes a layout constant the focus engine's card-anchored
+    /// park carries with it. 0 (every other host) renders exactly
+    /// as before.
+    var headingAllotmentTrim: CGFloat = 0
     /// Fork edit #8: reports the card that takes focus, for the tvOS focus hero.
     var onItemFocused: ((JellyfinItem) -> Void)? = nil
 
@@ -35,6 +42,7 @@ struct UpcomingRow: View {
                 .fontWeight(.semibold)
                 .padding(.leading, leadingInset)
                 .padding(.trailing, metrics.rowInset)
+                .frame(height: 56 - headingAllotmentTrim, alignment: .top)
 
             RowScrollView(leading: leadingInset, trailing: metrics.rowInset,
                           vertical: metrics.rowVerticalPadding,

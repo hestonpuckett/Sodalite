@@ -1122,6 +1122,9 @@ struct HomeView: View {
                 // scroller top padding; the iOS page (slotted false)
                 // keeps the tier's full 20, as does every other host.
                 scrollerTopPadding: slotted ? 12 : nil,
+                // Run 63: landscape rows allot the heading 25 less, so
+                // the heading-to-card distance is 55 (see the row).
+                headingAllotmentTrim: slotted ? 25 : 0,
                 onItemFocused: { noteBrowseFocus($0) }
             )
             .focused($focusedRowIndex, equals: idx)
@@ -1176,6 +1179,11 @@ struct HomeView: View {
                 // Run 58 (P2): landscape rows only — poster and square
                 // rows keep the full top padding, as does the iOS page.
                 scrollerTopPadding: slotted && rowStyle == .landscape ? 12 : nil,
+                // Run 63: the band allots the heading less of its 56 pt
+                // line box — 25 on landscape rows (which pay the 12 pt
+                // scroller top padding), 33 on poster and square rows —
+                // so every heading-to-card distance is 55 (see the row).
+                headingAllotmentTrim: slotted ? (rowStyle == .landscape ? 25 : 33) : 0,
                 onItemFocused: { noteBrowseFocus($0) }
             )
             .environment(\.dropSeries, row.type == .continueWatching || row.type == .nextUp
@@ -1202,6 +1210,8 @@ struct HomeView: View {
                 onTagSelected: { tagData in
                     selectedFilter = makeFilter(for: tagData, type: tagRow.type)
                 },
+                // Run 63: tile rows allot the heading 33 less (see the row).
+                headingAllotmentTrim: slotted ? 33 : 0,
                 onTagFocused: { noteTileFocus(artworkURL: $0.heroBackdropURL ?? $0.backdropURL) }
             )
             .focused($focusedRowIndex, equals: idx)
@@ -1228,6 +1238,8 @@ struct HomeView: View {
                     backdropFor: { provider in
                         vm.providerBackdrops[provider.id]
                     },
+                    // Run 63: tile rows allot the heading 33 less (see the row).
+                    headingAllotmentTrim: slotted ? 33 : 0,
                     onProviderFocused: { provider in
                         noteTileFocus(artworkURL: vm.providerHeroBackdrops[provider.id]
                             ?? vm.providerBackdrops[provider.id])
@@ -1255,7 +1267,9 @@ struct HomeView: View {
                 onItemSelected: { selectedItem = $0 },
                 onCatalogSelected: { selectedCatalogMedia = $0 },
                 onItemFocused: { noteBrowseFocus($0) },
-                onCatalogFocused: { noteCatalogFocus($0) }
+                onCatalogFocused: { noteCatalogFocus($0) },
+                // Run 63: poster rows allot the heading 33 less (see the row).
+                headingAllotmentTrim: slotted ? 33 : 0
             )
             .focused($focusedRowIndex, equals: idx)
             .id(section.id)
@@ -1273,6 +1287,8 @@ struct HomeView: View {
                 onSelect: { library in
                     selectedFilter = makeLibraryFilter(for: library)
                 },
+                // Run 63: tile rows allot the heading 33 less (see the row).
+                headingAllotmentTrim: slotted ? 33 : 0,
                 onLibraryFocused: { library in
                     noteTileFocus(artworkURL: dependencies.jellyfinImageService
                         .libraryArtworkURL(for: library, maxWidth: ImageWidth.fullBleed))
