@@ -1800,8 +1800,10 @@ extension View {
 // never become part of the fork's standing state.
 
 /// One band reading: the band scroll view's global frame and the card
-/// scale in force when it was taken.
-private struct DiagnosticBandReading {
+/// scale in force when it was taken. Internal and Equatable: the
+/// model's `note(band:)` exposes it in its signature, and
+/// `onPreferenceChange` requires the key's value to be Equatable.
+struct DiagnosticBandReading: Equatable {
     let frame: CGRect
     let cardScale: CGFloat
 }
