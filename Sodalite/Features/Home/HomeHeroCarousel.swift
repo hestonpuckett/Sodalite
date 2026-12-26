@@ -555,6 +555,10 @@ struct HomeHeroCarousel: View {
                     .lineLimit(2)
             }
             .frame(maxWidth: Self.logoColumn.width, maxHeight: Self.logoColumn.height, alignment: .bottomLeading)
+            // DIAGNOSTIC ONLY (heading-clip measurement build): flag this
+            // instance — the carousel's logo — as the one whose drawn
+            // image frame the Home readout reports. No layout effect.
+            .environment(\.diagnosticLogoProbe, true)
 
             #if os(tvOS)
             // The facts alone on tvOS (Sodalite#205): two lines of overview were cut off on almost

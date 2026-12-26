@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(tvOS)
+// DIAGNOSTIC ONLY (heading-clip measurement build): the readout model at
+// the foot of this file is an @Observable class.
+import Observation
+#endif
 
 struct HomeView: View {
     @Environment(\.appState) private var appState
@@ -97,6 +102,13 @@ struct HomeView: View {
     /// Only ever driven on tvOS; off tvOS it stays false and every row shows, as always.
     @State private var focusInRows = false
     @State private var focusInRowsTask: Task<Void, Never>?
+    #if os(tvOS)
+    /// DIAGNOSTIC ONLY (heading-clip measurement build, approved 2026-12-25):
+    /// the settled-geometry readout's model. Written only by the preference
+    /// handlers in `tvContentView`; read only by the readout overlay. Not
+    /// part of any fix and never part of the fork's standing state.
+    @State private var headingDiagnostic = HeadingClipDiagnosticModel()
+    #endif
 
     /// The tvOS band's height (Run 35): a constant computed in the layout pass
     /// from the card-scale preference alone — the same value for every row, so
@@ -838,6 +850,11 @@ struct HomeView: View {
                         .padding(.bottom, 48)
                     }
                     .frame(height: focusInRows ? currentBandHeight : nil)
+                    // DIAGNOSTIC ONLY (heading-clip measurement build): the
+                    // band reports its own global frame (plus the card
+                    // scale) through a preference key. Background-only —
+                    // no layout, focus or scroll effect.
+                    .diagnosticBandProbe(cardScale: dependencies.appearancePreferences.cardScale)
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
                     // Run 56: deliberately NO `.scrollClipDisabled()` and no
@@ -938,6 +955,20 @@ struct HomeView: View {
                 // posters, hard against the bottom edge.
                 .ignoresSafeArea(.container, edges: .bottom)
         }
+        // DIAGNOSTIC ONLY (heading-clip measurement build): the read-only
+        // geometry readout. The probes (band, sections, first CW card,
+        // carousel logo) report frames through preference keys; the
+        // handlers below hand them to the model, which republishes a text
+        // readout ~0.8 s after the last change. The overlay itself is
+        // inert: hit-testing off, no layout, no focus, no scroll
+        // interaction of any kind.
+        .overlay(alignment: .topLeading) {
+            HeadingClipDiagnosticOverlay(model: headingDiagnostic)
+        }
+        .onPreferenceChange(DiagnosticBandPreferenceKey.self) { headingDiagnostic.note(band: $0) }
+        .onPreferenceChange(DiagnosticSectionFramesPreferenceKey.self) { headingDiagnostic.note(sections: $0) }
+        .onPreferenceChange(DiagnosticFirstCardPreferenceKey.self) { headingDiagnostic.note(firstCard: $0) }
+        .onPreferenceChange(DiagnosticLogoPreferenceKey.self) { headingDiagnostic.note(logo: $0) }
     }
 
     /// Whether the band's down-chevron stands: focus in the rows, and not on the last
@@ -1066,6 +1097,35 @@ struct HomeView: View {
         #endif
     }
 
+    /// DIAGNOSTIC ONLY (heading-clip measurement build): the short label a
+    /// section's readout line carries — the row's own heading text where the
+    /// section data holds it, else the row type's raw value, prefixed with
+    /// the section's position so the lines read in the order the rows stand.
+    private func diagnosticSectionLabel(idx: Int, section: HomeSection, vm: HomeViewModel) -> String {
+        let name: String
+        switch section {
+        case .media(let row):
+            if let custom = vm.customTitle(forRow: row.id) {
+                name = custom
+            } else if row.isCollectionShelf {
+                name = row.libraryName ?? row.type.rawValue
+            } else if row.type == .libraryLatest {
+                name = "Latest in \(row.libraryName ?? "")"
+            } else {
+                name = row.type.rawValue
+            }
+        case .tags(let tagRow):
+            name = vm.customTitle(forRow: tagRow.id) ?? tagRow.type.rawValue
+        case .discoverProviders:
+            name = "discoverProviders"
+        case .libraries:
+            name = "My Media"
+        case .trakt(let row):
+            name = row.listName ?? row.type.rawValue
+        }
+        return "\(idx) \(name)"
+    }
+
     /// The Home sections (the unreachable-servers line, then every row), shared by the
     /// iOS scrolling page and the tvOS band so the two can never drift apart in what
     /// they show. In the band each row also carries its section id, which the band
@@ -1130,6 +1190,7 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
+            .diagnosticSectionProbe(label: diagnosticSectionLabel(idx: idx, section: section, vm: vm), enabled: slotted)
 
         case .media(let row):
             let cwImage = row.type.usesBackdrop
@@ -1176,7 +1237,10 @@ struct HomeView: View {
                 // Run 58 (P2): landscape rows only — poster and square
                 // rows keep the full top padding, as does the iOS page.
                 scrollerTopPadding: slotted && rowStyle == .landscape ? 12 : nil,
-                onItemFocused: { noteBrowseFocus($0) }
+                onItemFocused: { noteBrowseFocus($0) },
+                // DIAGNOSTIC ONLY (heading-clip measurement build): only the
+                // Continue Watching row's first card reports its frame.
+                probeFirstCardFrame: slotted && row.type == .continueWatching
             )
             .environment(\.dropSeries, row.type == .continueWatching || row.type == .nextUp
                 ? DropSeriesAction { item in
@@ -1193,6 +1257,7 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
+            .diagnosticSectionProbe(label: diagnosticSectionLabel(idx: idx, section: section, vm: vm), enabled: slotted)
 
         case .tags(let tagRow):
             TagRow(
@@ -1210,6 +1275,7 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
+            .diagnosticSectionProbe(label: diagnosticSectionLabel(idx: idx, section: section, vm: vm), enabled: slotted)
 
         case .discoverProviders:
             // Hide zero-match tiles. nil count = not yet computed, so first-run shows everything until the background precompute fills the dict and empties fade out.
@@ -1239,6 +1305,7 @@ struct HomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(height: slotHeight, alignment: .top)
                 .bandFocusSection(enabled: slotted)
+                .diagnosticSectionProbe(label: diagnosticSectionLabel(idx: idx, section: section, vm: vm), enabled: slotted)
                 }
 
         case .trakt(let row):
@@ -1263,6 +1330,7 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
+            .diagnosticSectionProbe(label: diagnosticSectionLabel(idx: idx, section: section, vm: vm), enabled: slotted)
 
         case .libraries(let libraries):
             LibraryRow(
@@ -1284,6 +1352,7 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(height: slotHeight, alignment: .top)
             .bandFocusSection(enabled: slotted)
+            .diagnosticSectionProbe(label: diagnosticSectionLabel(idx: idx, section: section, vm: vm), enabled: slotted)
         }
         }
     }
@@ -1718,3 +1787,249 @@ extension View {
         modifier(BandBottomFade(enabled: enabled, isActive: isActive))
     }
 }
+
+// MARK: - DIAGNOSTIC ONLY — heading-clip measurement build
+//
+// Everything below this mark exists only for the one-off measurement
+// build Heston approved on 2026-12-25 (measure-first, after Run 61's
+// verdict): it reads the home band's settled geometry through
+// preference keys and prints it on screen for a photo. It is NOT a
+// fix, it changes no layout, focus or scroll behaviour of the page it
+// observes — every probe is a background GeometryReader, which is
+// sized by the view it backs and feeds nothing back — and it must
+// never become part of the fork's standing state.
+
+/// One band reading: the band scroll view's global frame and the card
+/// scale in force when it was taken.
+private struct DiagnosticBandReading {
+    let frame: CGRect
+    let cardScale: CGFloat
+}
+
+private struct DiagnosticBandPreferenceKey: PreferenceKey {
+    static let defaultValue: DiagnosticBandReading? = nil
+    static func reduce(value: inout DiagnosticBandReading?, nextValue: () -> DiagnosticBandReading?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct DiagnosticSectionFramesPreferenceKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+private struct DiagnosticFirstCardPreferenceKey: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct DiagnosticLogoPreferenceKey: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+/// Flags the one `ContentLogoTitle` instance whose drawn logo the
+/// readout reports (the Home carousel's). Default false everywhere.
+private struct DiagnosticLogoProbeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var diagnosticLogoProbe: Bool {
+        get { self[DiagnosticLogoProbeKey.self] }
+        set { self[DiagnosticLogoProbeKey.self] = newValue }
+    }
+}
+
+/// The band scroll view's own frame probe (attached in `tvContentView`).
+private struct DiagnosticBandProbe: ViewModifier {
+    let cardScale: CGFloat
+
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: DiagnosticBandPreferenceKey.self,
+                    value: DiagnosticBandReading(frame: proxy.frame(in: .global), cardScale: cardScale)
+                )
+            }
+        }
+    }
+}
+
+/// A band section's frame probe. The frame it reads is the section's
+/// slot frame; every row kind's heading is the first element of its
+/// stack with no top inset, and the slot's content is top-aligned, so
+/// the frame's minY IS the heading's minY.
+private struct DiagnosticSectionProbe: ViewModifier {
+    let label: String
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.background {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: DiagnosticSectionFramesPreferenceKey.self,
+                        value: [label: proxy.frame(in: .global)]
+                    )
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// The Continue Watching row's first-card frame probe (attached inside
+/// `HorizontalMediaRow`, gated by its `probeFirstCardFrame` flag).
+private struct DiagnosticFirstCardProbe: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: DiagnosticFirstCardPreferenceKey.self, value: proxy.frame(in: .global))
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// The drawn-logo frame probe: attached inside `ContentLogoTitle`'s
+/// sized content, active only for the instance the carousel flags.
+private struct DiagnosticLogoProbe: ViewModifier {
+    @Environment(\.diagnosticLogoProbe) private var flagged
+
+    func body(content: Content) -> some View {
+        if flagged {
+            content.background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: DiagnosticLogoPreferenceKey.self, value: proxy.frame(in: .global))
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func diagnosticBandProbe(cardScale: CGFloat) -> some View {
+        modifier(DiagnosticBandProbe(cardScale: cardScale))
+    }
+
+    func diagnosticSectionProbe(label: String, enabled: Bool) -> some View {
+        modifier(DiagnosticSectionProbe(label: label, enabled: enabled))
+    }
+
+    func diagnosticFirstCardProbe(enabled: Bool) -> some View {
+        modifier(DiagnosticFirstCardProbe(enabled: enabled))
+    }
+
+    func diagnosticLogoProbe() -> some View {
+        modifier(DiagnosticLogoProbe())
+    }
+}
+
+#if os(tvOS)
+/// The readout's model: preference handlers drop the latest frames
+/// into plain (unobserved) storage and (re)arm a debounce; ~0.8 s
+/// after the last change the settled values are formatted into
+/// `readout` — the model's only observed property, read only by the
+/// overlay — so nothing in the home page's own body ever re-runs for
+/// the diagnostic, and nothing is ever sampled mid-glide.
+@MainActor
+@Observable
+final class HeadingClipDiagnosticModel {
+    @ObservationIgnored private var band: DiagnosticBandReading?
+    @ObservationIgnored private var sections: [String: CGRect] = [:]
+    @ObservationIgnored private var firstCard: CGRect?
+    @ObservationIgnored private var logo: CGRect?
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+
+    private(set) var readout = "PUCKFLIX HEADING-CLIP DIAGNOSTIC\nsettling…"
+
+    func note(band: DiagnosticBandReading?) {
+        self.band = band
+        schedulePublish()
+    }
+
+    func note(sections: [String: CGRect]) {
+        self.sections = sections
+        schedulePublish()
+    }
+
+    func note(firstCard: CGRect?) {
+        self.firstCard = firstCard
+        schedulePublish()
+    }
+
+    func note(logo: CGRect?) {
+        self.logo = logo
+        schedulePublish()
+    }
+
+    private func schedulePublish() {
+        settleTask?.cancel()
+        settleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            publish()
+        }
+    }
+
+    private func publish() {
+        func pt(_ value: CGFloat) -> String { String(Int(value.rounded())) }
+        func signed(_ value: CGFloat) -> String {
+            let rounded = Int(value.rounded())
+            return rounded > 0 ? "+\(rounded)" : "\(rounded)"
+        }
+        var lines = ["PUCKFLIX HEADING-CLIP DIAGNOSTIC"]
+        if let band {
+            lines.append("cardScale \(String(format: "%.2f", band.cardScale))  bandTop y \(pt(band.frame.minY))")
+            lines.append("clip = bandTop - headTop  (+ = clipped)")
+            for (label, frame) in sections.sorted(by: { $0.value.minY < $1.value.minY }) {
+                lines.append("\(label): head y \(pt(frame.minY))  clip \(signed(band.frame.minY - frame.minY))")
+            }
+        } else {
+            lines.append("settling…")
+        }
+        if let firstCard {
+            lines.append("CW first card top y \(pt(firstCard.minY))")
+        }
+        if let logo {
+            lines.append("carousel logo \(pt(logo.width)) x \(pt(logo.height))")
+        }
+        readout = lines.joined(separator: "\n")
+    }
+}
+
+/// The readout panel: inert text at the top-leading corner, large
+/// monospaced type on a dark panel so a TV photo reads cleanly.
+/// Hit-testing is off — it cannot take focus or touches.
+struct HeadingClipDiagnosticOverlay: View {
+    let model: HeadingClipDiagnosticModel
+
+    var body: some View {
+        Text(model.readout)
+            .font(.system(size: 26, weight: .semibold, design: .monospaced))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.leading)
+            .padding(20)
+            .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+            .padding(.top, 24)
+            .padding(.leading, 24)
+            .allowsHitTesting(false)
+    }
+}
+#endif

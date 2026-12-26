@@ -28,6 +28,11 @@ struct HorizontalMediaRow: View {
     /// Fork edit #8: reports the card that takes focus, for the tvOS focus hero. Nil (every
     /// other host, detail pages included) leaves the row exactly as it was.
     var onItemFocused: ((JellyfinItem) -> Void)? = nil
+    /// DIAGNOSTIC ONLY (heading-clip measurement build): when true, the
+    /// first card reports its global frame through a preference key so
+    /// the Home readout can print it. Read-only (a background
+    /// GeometryReader); false everywhere outside that build.
+    var probeFirstCardFrame: Bool = false
 
     @Environment(\.horizontalSizeClass) private var hSizeClass
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
@@ -74,6 +79,10 @@ struct HorizontalMediaRow: View {
                             )
                         }
                         .mediaContextMenu(for: item) { onItemSelected?($0) }
+                        // DIAGNOSTIC ONLY (heading-clip measurement build):
+                        // the first card's frame probe; inert unless the
+                        // Home band asked for it on this row.
+                        .diagnosticFirstCardProbe(enabled: probeFirstCardFrame && item.originKey == items.first?.originKey)
                     }
                     if let onShowAll {
                         FocusableCard(action: onShowAll, exposesButtonSemantics: true) { isFocused in

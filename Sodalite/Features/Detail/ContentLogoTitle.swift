@@ -129,6 +129,12 @@ struct ContentLogoTitle<Fallback: View>: View {
                     // Both axes come from the budget, so the size is the tier's decision and not the
                     // source asset's aspect ratio (Sodalite#97).
                     .frame(width: drawn.width, height: drawn.height)
+                    // DIAGNOSTIC ONLY (heading-clip measurement build):
+                    // for the one host-flagged instance (the Home
+                    // carousel), the drawn mark reports its global frame
+                    // through a preference key for the readout.
+                    // Background-only; no layout effect.
+                    .diagnosticLogoProbe()
             }
         ) {
             if reservesSlotSilently {
