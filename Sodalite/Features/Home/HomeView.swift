@@ -879,13 +879,14 @@ struct HomeView: View {
                     // The bound the clip used to supply is not
                     // abandoned: it moves into `BandBottomFade`, whose
                     // per-section effect now also carries a top
-                    // dissolve — a viewport-anchored gradient mask
-                    // that is the identity at every measured park and
-                    // caps all above-frame paint at 63 pt, so Run 54's
-                    // unbounded spill cannot recur (see the Run 64
-                    // paragraphs in `tvContentView` and in
-                    // `BandBottomFade`). The bottom fade stays each
-                    // section's own, exactly as Run 56 left it.
+                    // dissolve — a viewport-anchored opacity factor
+                    // that is exactly 1 at every measured park and
+                    // reaches 0 at 63 pt above the frame, before any
+                    // card can cross the edge, so Run 54's unbounded
+                    // spill cannot recur (see the Run 64 paragraphs
+                    // in `tvContentView` and in `BandBottomFade`).
+                    // The bottom fade stays each section's own,
+                    // exactly as Run 56 left it.
                     // tvOS only: the move it answers is the focus engine handing Up to the tab bar. On the Mac
                     // the hero rebuilds its buttons on every page, focus left the first row each time, and
                     // the page jumped back to the top while someone was scrolling it.
@@ -1713,21 +1714,28 @@ extension View {
 /// than the design spent). Run 64 removes the clip
 /// (`.scrollClipDisabled()` restored on the band, its Run 30–55
 /// slot) and moves the bound into this modifier as a TOP DISSOLVE:
-/// a gradient mask in the section's own local space, computed in
-/// the same pass from the same viewport-relative `minY` the
-/// fraction fade already reads. The mask is alpha 1 at and below
-/// `topParkDepth` (23 pt above the frame's top — the deepest
-/// measured park) and 0 at `topParkDepth + topDissolveLength`
-/// (63 pt), linear between; at every measured park and at the
-/// canonical rest the stop arithmetic collapses the ramp to the
-/// section's first sub-pixel row, so the mask is the identity and a
-/// parked heading renders exactly as Run 61 rendered its in-frame
-/// part — plus the points the clip took. Above the frame the caps
-/// are hard: nothing renders above −63 at any alpha and nothing
-/// above −23 at full alpha, in either glide direction, because the
-/// stops are recomputed from position on every pass — Run 54's
-/// content-space spill, which had no viewport anchor, cannot
-/// recur. The fraction fade below is untouched; the dissolve is
+/// a second opacity factor, computed in the same pass from the
+/// same viewport-relative `minY` the fraction fade already reads
+/// and multiplied into the section's opacity. The factor is 1 at
+/// and below `topParkDepth` (the section top 23 pt above the
+/// frame's top — the deepest measured park) and 0 at
+/// `topParkDepth + topDissolveLength` (63 pt), linear between; at
+/// every measured park and at the canonical rest the factor is
+/// exactly 1, so a parked heading renders exactly as Run 61
+/// rendered its in-frame part — plus the points the clip took.
+/// Above the frame the bound still holds, in the only form the
+/// effect needs: a section's cards can only cross the frame's top
+/// edge once the section top passes −80, where the factor is
+/// already 0, so no card paint can ever reach the hero; what
+/// crosses during a glide is only the heading strip, at partial
+/// opacity, inside the 63 pt strip above the frame — and because
+/// the factor is recomputed from position on every pass, Run 54's
+/// unbounded spill, which had no viewport anchor, cannot recur.
+/// (The dissolve was first written as a gradient mask; `.mask`
+/// is not a member of the visual-effect content proxy and that
+/// build did not compile — the opacity factor is the same window
+/// and the same numbers in a form the effect can actually apply.)
+/// The fraction fade below is untouched; the dissolve is
 /// multiplied over it, never instead of it.
 private struct BandBottomFade: ViewModifier {
     let enabled: Bool
@@ -1774,27 +1782,16 @@ private struct BandBottomFade: ViewModifier {
                     ? min(max((fraction - Self.invisibleFraction) / (1 - Self.invisibleFraction), 0), 1)
                     : 1.0
                 // Run 64: the top dissolve (see the modifier's doc).
-                // Computed from the same minY; in the banner shape an
-                // effective minY of 0 makes the mask the identity, as
-                // the opacity branch above makes the fade 1. The
-                // 0.0001 epsilon keeps the stops ordered and
-                // non-coincident in the identity case, where the ramp
-                // collapses to the section's first sub-pixel row.
-                let maskMinY = isActive ? minY : 0
-                let raw1 = frame.height > 0 ? (-Self.topParkDepth - maskMinY) / frame.height : -1
-                let raw0 = frame.height > 0 ? (-Self.topParkDepth - Self.topDissolveLength - maskMinY) / frame.height : -1
-                let l1 = min(max(raw1, 0.0001), 1)
-                let l0 = min(max(raw0, 0), l1 - 0.0001)
-                return content.opacity(opacity).mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: l0),
-                            .init(color: .black, location: l1),
-                            .init(color: .black, location: 1)
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
+                // A second opacity factor computed from the same
+                // minY: 1 at and below the deepest measured park
+                // (−topParkDepth), 0 once the section top reaches
+                // −(topParkDepth + topDissolveLength), linear
+                // between. In the banner shape an effective minY
+                // of 0 makes the factor 1, as the opacity branch
+                // above makes the fade 1.
+                let topMinY = isActive ? minY : 0
+                let topFactor = min(max((topMinY + Self.topParkDepth + Self.topDissolveLength) / Self.topDissolveLength, 0), 1)
+                return content.opacity(opacity * topFactor)
             }
         } else {
             content
