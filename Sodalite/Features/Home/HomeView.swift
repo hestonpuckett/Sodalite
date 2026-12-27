@@ -750,6 +750,25 @@ struct HomeView: View {
     /// one is nothing but anchor). The fraction fade, the slots,
     /// the settle split and every layout constant are Run 61's,
     /// untouched.
+    /// Run 65 re-cuts it once more, on Heston's Run 64 verdict: the
+    /// dissolve as shipped was a section-uniform opacity factor,
+    /// and a uniform factor cannot tell the heading strip from the
+    /// section — it switched departing sections off mid-slide,
+    /// held arriving ones invisible until the glide's last 40 pt,
+    /// and dimmed any section whose park settled a few points past
+    /// the measured −23 (its clear edge had zero margin). The
+    /// factor is deleted whole; `BandBottomFade` is Run 61's
+    /// modifier again. The bound instead becomes a static clip on
+    /// the band: `.scrollClipDisabled()` stays, and
+    /// `BandTopClipShape` bounds its paint to a strip 63 pt above
+    /// the frame — the deepest measured park plus 40 of headroom —
+    /// a hard edge in the band's own local space, the direct
+    /// descendant of the frame mask that bounded this same
+    /// un-clipped band for Runs 42–55. Parked headings render
+    /// whole with headroom to spare; a section crossing the edge
+    /// is cut point-by-point — the slide — never faded whole, and
+    /// nothing paints above the strip at any alpha. Every layout
+    /// constant remains Run 61's.
     /// iOS keeps the single
     /// scrolling page above, byte for byte.
     private func tvContentView(vm: HomeViewModel) -> some View {
@@ -862,31 +881,31 @@ struct HomeView: View {
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
                     .scrollClipDisabled()
-                    // Run 64: `.scrollClipDisabled()` is back — its
-                    // Run 30–55 slot in this chain — because the default
-                    // clipping Run 56 restored in its place turned out
-                    // to be the blade. The focus engine parks the
-                    // focused row's CARD at the band's top edge, and
-                    // the section's heading stands 80 pt (landscape) /
-                    // 88 pt (poster) above that card, so at the
-                    // initial-reveal rest the heading's top 12–23 pt
-                    // stands above the frame and the clip sliced it
-                    // off (measured on device, 2026-12-26). Run 63's
-                    // attempt to buy the clearance out of the
-                    // title-to-card gap instead was reverted whole at
-                    // Heston's direction — fixes here are additive:
-                    // remove the defect, never take from the design.
-                    // The bound the clip used to supply is not
-                    // abandoned: it moves into `BandBottomFade`, whose
-                    // per-section effect now also carries a top
-                    // dissolve — a viewport-anchored opacity factor
-                    // that is exactly 1 at every measured park and
-                    // reaches 0 at 63 pt above the frame, before any
-                    // card can cross the edge, so Run 54's unbounded
-                    // spill cannot recur (see the Run 64 paragraphs
-                    // in `tvContentView` and in `BandBottomFade`).
-                    // The bottom fade stays each section's own,
-                    // exactly as Run 56 left it.
+                    .clipShape(BandTopClipShape())
+                    // Run 65: `.scrollClipDisabled()` stays — its
+                    // Run 30–55 slot in this chain — because the
+                    // default clipping Run 56 restored in its place
+                    // was the blade that sliced the parked headings
+                    // (Run 64's finding, kept). What changed in
+                    // Run 65 is the bound: Run 64 moved it into
+                    // `BandBottomFade` as a section-uniform opacity
+                    // factor, and Heston's verdict was that the
+                    // factor destroyed the slide — it cannot tell
+                    // the heading strip from the section, so it
+                    // switched sections off mid-glide and dimmed
+                    // deep parks whole. The bound is now this clip:
+                    // the band's own rect extended 63 pt upward
+                    // (the deepest measured park, 23, plus 40 of
+                    // headroom), a hard frame-anchored edge in the
+                    // band's local space — the frame mask's job
+                    // from Runs 42–55, done with a static shape.
+                    // Headings park whole inside the strip;
+                    // sections cross its edge point-by-point, the
+                    // slide; nothing paints above it at any alpha
+                    // (see the Run 65 paragraphs in `tvContentView`
+                    // and in `BandBottomFade`). The bottom fade
+                    // stays each section's own, exactly as Run 56
+                    // left it.
                     // tvOS only: the move it answers is the focus engine handing Up to the tab bar. On the Mac
                     // the hero rebuilds its buttons on every page, focus left the first row each time, and
                     // the page jumped back to the top while someone was scrolling it.
@@ -1737,6 +1756,23 @@ extension View {
 /// and the same numbers in a form the effect can actually apply.)
 /// The fraction fade below is untouched; the dissolve is
 /// multiplied over it, never instead of it.
+///
+/// Run 65 takes the bound back out of this modifier. Heston's
+/// on-device verdict on Run 64: the section-uniform factor
+/// destroyed the scroll slide — at a section top of −63 the
+/// factor is 0 while the section's cards still stand 25 pt
+/// inside the frame, so a departing section was switched off
+/// instead of sliding out, and an arriving one stayed invisible
+/// until the glide's last 40 pt; and because the factor's clear
+/// edge sat exactly at the deepest measured park with no margin,
+/// any park a few points deeper dimmed the whole section —
+/// cards and their shadows — a beat after landing. A factor
+/// keyed to a section's top cannot distinguish the heading
+/// strip from the section under it; no uniform factor can. The
+/// bound returns to the band itself as a static clip
+/// (`BandTopClipShape`, beside this modifier), and the fraction
+/// fade below is, again, the whole of this modifier — Run 61's
+/// effect, byte for byte.
 private struct BandBottomFade: ViewModifier {
     let enabled: Bool
     let isActive: Bool
@@ -1750,18 +1786,6 @@ private struct BandBottomFade: ViewModifier {
     /// opacity reaches 0 exactly as the fraction reaches the line,
     /// rather than snapping there.
     private static var invisibleFraction: CGFloat { 0.10 }
-
-    /// Run 64: the deepest measured initial-reveal park of a section
-    /// top above the band's top edge (poster rows, 2026-12-26
-    /// diagnostic; landscape parks at 12–14). The top dissolve is
-    /// fully clear at and below this depth, so a parked heading is
-    /// never touched by it.
-    private static var topParkDepth: CGFloat { 23 }
-
-    /// Run 64: the top dissolve's length above the park line — the
-    /// 40 pt inter-row spacing, Run 56's original fade window
-    /// reused.
-    private static var topDissolveLength: CGFloat { 40 }
 
     func body(content: Content) -> some View {
         if enabled {
@@ -1781,21 +1805,37 @@ private struct BandBottomFade: ViewModifier {
                 let opacity = isActive
                     ? min(max((fraction - Self.invisibleFraction) / (1 - Self.invisibleFraction), 0), 1)
                     : 1.0
-                // Run 64: the top dissolve (see the modifier's doc).
-                // A second opacity factor computed from the same
-                // minY: 1 at and below the deepest measured park
-                // (−topParkDepth), 0 once the section top reaches
-                // −(topParkDepth + topDissolveLength), linear
-                // between. In the banner shape an effective minY
-                // of 0 makes the factor 1, as the opacity branch
-                // above makes the fade 1.
-                let topMinY = isActive ? minY : 0
-                let topFactor = min(max((topMinY + Self.topParkDepth + Self.topDissolveLength) / Self.topDissolveLength, 0), 1)
-                return content.opacity(opacity * topFactor)
+                return content.opacity(opacity)
             }
         } else {
             content
         }
+    }
+}
+
+/// Run 65: the band's bound, as a static clip. The scroll view stays
+/// un-clipped (`.scrollClipDisabled()`, its Run 30–55 slot) so a
+/// parked heading paints above the frame; this shape bounds that
+/// paint to a strip `extension` points above the frame's top — a
+/// hard edge in the band's own local space, recomputed from the
+/// frame alone, the direct descendant of the frame mask that
+/// bounded this same un-clipped band for Runs 42–55. Nothing is
+/// read, reported or written: the shape is a function of the
+/// band's bounds only. 63 = the deepest measured park (23, the
+/// 2026-12-26 diagnostic) + 40 of headroom, so the edge stands
+/// above every park the engine has ever produced, and a section
+/// crossing it is cut point-by-point — the slide — never faded
+/// whole (Run 64's factor) and never unbounded (Run 54).
+private struct BandTopClipShape: Shape {
+    static var extension: CGFloat { 63 }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(
+            x: rect.minX,
+            y: rect.minY - Self.extension,
+            width: rect.width,
+            height: rect.height + Self.extension
+        ))
     }
 }
 
