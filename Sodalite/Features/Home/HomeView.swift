@@ -1827,14 +1827,14 @@ private struct BandBottomFade: ViewModifier {
 /// crossing it is cut point-by-point — the slide — never faded
 /// whole (Run 64's factor) and never unbounded (Run 54).
 private struct BandTopClipShape: Shape {
-    static var extension: CGFloat { 63 }
+    static var upwardExtension: CGFloat { 63 }
 
     func path(in rect: CGRect) -> Path {
         Path(CGRect(
             x: rect.minX,
-            y: rect.minY - Self.extension,
+            y: rect.minY - Self.upwardExtension,
             width: rect.width,
-            height: rect.height + Self.extension
+            height: rect.height + Self.upwardExtension
         ))
     }
 }
