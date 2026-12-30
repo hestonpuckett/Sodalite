@@ -8,8 +8,10 @@ struct ShowAllCard: View {
 
     @Environment(\.dependencies) private var dependencies
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.homePosterSize) private var homePosterSize
 
     private var cardSize: CGSize {
+        if style == .poster, let homePosterSize { return homePosterSize }
         let base = LayoutMetrics.current(hSizeClass).size(for: style)
         let scale = dependencies.appearancePreferences.cardScale
         return CGSize(width: base.width * scale, height: base.height * scale)

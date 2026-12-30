@@ -886,6 +886,7 @@ struct HomeView: View {
                         // Let the rightmost focused card and its ring draw into
                         // one card gap at either poster size.
                         .environment(\.rowTrailingFocusRoom, LayoutMetrics.tv.itemSpacing)
+                        .environment(\.homePosterSize, bandPosterSize)
                         .padding(.top, 34)
                         .padding(.bottom, 48)
                     }
@@ -1016,6 +1017,15 @@ struct HomeView: View {
         return focused < vm.orderedSections().count - 1
     }
 
+    // Use the same poster dimensions for the cards and their row slots.
+    // The global scale also controls the hero text and the landscape rows.
+    private var bandPosterSize: CGSize {
+        let scale = dependencies.appearancePreferences.cardScale
+        guard scale > 1 else { return CGSize(width: 240, height: 360) }
+        let base = LayoutMetrics.tv.posterSize
+        return CGSize(width: base.width * scale, height: base.height * scale)
+    }
+
     /// Run 42: one band section's height, derived in the layout pass from the
     /// section data and the card-scale preference — no probes, no state,
     /// nothing written from a focus handler (the Runs 29–35 probe machinery
@@ -1025,9 +1035,8 @@ struct HomeView: View {
     /// `rowVerticalPadding` (20) above and below its content, a media card
     /// under its image is the 8 pt gap plus its two caption lines (caption1
     /// 32, caption2 30, spaced 2), and the tile rows (genres, providers,
-    /// libraries) draw the shared 16:9 tile, `LayoutMetrics.tileSize`. Card
-    /// and tile heights scale with `cardScale` exactly as `MediaCard` and
-    /// the tiles scale them. A section with no content in its scroller
+    /// libraries) draw the shared 16:9 tile, `LayoutMetrics.tileSize`. Portrait
+    /// posters use `bandPosterSize`. Other artwork follows `cardScale`. A section with no content in its scroller
     /// stands at the chrome alone; focus can never land on one, so that
     /// case is only here to keep the function total. The single exception
     /// is `.discoverProviders` with no visible providers, which renders no
@@ -1046,7 +1055,8 @@ struct HomeView: View {
         // caption2 (30).
         let captionBlock: CGFloat = 8 + 32 + 2 + 30
         func mediaHeight(_ style: MediaCardStyle) -> CGFloat {
-            chrome + metrics.size(for: style).height * scale + captionBlock
+            let height = style == .poster ? bandPosterSize.height : metrics.size(for: style).height * scale
+            return chrome + height + captionBlock
         }
         switch sections[idx] {
         case .media(let row) where row.type == .upcoming:
@@ -1119,14 +1129,13 @@ struct HomeView: View {
     private func bandSlotHeight(vm: HomeViewModel) -> CGFloat {
         #if os(tvOS)
         let metrics = LayoutMetrics.current(nil)
-        let scale = dependencies.appearancePreferences.cardScale
         // The same terms `bandSectionHeight` builds from: the fixed
         // chrome (heading 56, the row VStack's spacing 12, the scroller's
         // vertical padding twice over) and the caption block under a
         // media card (the 8 pt gap, caption 32, 2, caption2 30).
         let chrome: CGFloat = 56 + 12 + 2 * metrics.rowVerticalPadding
         let captionBlock: CGFloat = 8 + 32 + 2 + 30
-        let tallestKind = chrome + metrics.size(for: .poster).height * scale + captionBlock
+        let tallestKind = chrome + bandPosterSize.height + captionBlock
         let tallestPresent = vm.orderedSections().indices
             .compactMap { bandSectionHeight($0, vm: vm) }.max() ?? 0
         return max(tallestKind, tallestPresent)

@@ -9,11 +9,16 @@ struct SeerrMediaCard: View {
 
     @Environment(\.dependencies) private var dependencies
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.homePosterSize) private var homePosterSize
     /// Same enlargement as `MediaCard`: the two stand in the same rows on Search and read as one
     /// family, so a setting that moved only the Jellyfin half would be the misalignment it fixes.
     private var scale: CGFloat { dependencies.appearancePreferences.cardScale }
-    private var cardWidth: CGFloat { LayoutMetrics.current(hSizeClass).posterSize.width * scale }
-    private var cardHeight: CGFloat { LayoutMetrics.current(hSizeClass).posterSize.height * scale }
+    private var cardWidth: CGFloat {
+        homePosterSize?.width ?? LayoutMetrics.current(hSizeClass).posterSize.width * scale
+    }
+    private var cardHeight: CGFloat {
+        homePosterSize?.height ?? LayoutMetrics.current(hSizeClass).posterSize.height * scale
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

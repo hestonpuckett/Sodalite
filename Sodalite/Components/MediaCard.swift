@@ -7,6 +7,11 @@ enum MediaCardStyle: Sendable {
 
 }
 
+extension EnvironmentValues {
+    /// Only the tvOS Home rows supply a poster size.
+    @Entry var homePosterSize: CGSize?
+}
+
 struct MediaCard: View {
     let item: JellyfinItem
     let imageURL: URL?
@@ -26,11 +31,13 @@ struct MediaCard: View {
     @Environment(\.dependencies) private var dependencies
     @Environment(\.appState) private var appState
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.homePosterSize) private var homePosterSize
 
     /// Enlarge factor from Appearance settings (1.0 normal), applied to every style so rows stay proportional.
     private var scale: CGFloat { dependencies.appearancePreferences.cardScale }
 
     private var cardSize: CGSize {
+        if style == .poster, let homePosterSize { return homePosterSize }
         let base = LayoutMetrics.current(hSizeClass).size(for: style)
         return CGSize(width: base.width * scale, height: base.height * scale)
     }
