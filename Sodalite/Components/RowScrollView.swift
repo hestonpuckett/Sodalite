@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var rowTrailingFocusRoom: CGFloat = 0
+}
+
 /// The horizontal scroller under a browse row, and the one place a row's leading margin is split
 /// between the scroll view's own frame and the content inside it.
 ///
@@ -27,6 +31,7 @@ struct RowScrollView<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @Environment(\.shellPaysLeadingInset) private var shellPaysLeading
+    @Environment(\.rowTrailingFocusRoom) private var trailingFocusRoom
 
     /// One clip line for every row whatever margin the row itself carries, so cards on two stacked
     /// rows leave the screen at the same place. Never far enough in to eat the overhang.
@@ -36,13 +41,25 @@ struct RowScrollView<Content: View>: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let room = max(0, min(trailing, trailingFocusRoom))
+        let row = ScrollView(.horizontal, showsIndicators: false) {
             content()
                 .padding(.leading, leading - clip)
-                .padding(.trailing, trailing)
+                .padding(.trailing, trailing - room)
                 .padding(.top, verticalTop ?? vertical)
                 .padding(.bottom, verticalBottom ?? vertical)
         }
-        .padding(.leading, clip)
+
+        if room > 0 {
+            // Let focus reveal the card inside the trailing edge, but let its
+            // lift draw out to the original clip. Splitting the existing inset
+            // keeps the last card and the total scroll distance unchanged.
+            row.scrollClipDisabled()
+                .padding(.trailing, room)
+                .clipped()
+                .padding(.leading, clip)
+        } else {
+            row.padding(.leading, clip)
+        }
     }
 }

@@ -883,6 +883,9 @@ struct HomeView: View {
                         // so it can pin the focused row by its id (see the row-pin
                         // handler below and `bandScrollPosition`).
                         .scrollTargetLayout()
+                        // Let the rightmost focused card and its ring draw into
+                        // one card gap at either poster size.
+                        .environment(\.rowTrailingFocusRoom, LayoutMetrics.tv.itemSpacing)
                         .padding(.top, 34)
                         .padding(.bottom, 48)
                     }
