@@ -56,10 +56,26 @@ struct RowScrollView<Content: View>: View {
             // keeps the last card and the total scroll distance unchanged.
             row.scrollClipDisabled()
                 .padding(.trailing, room)
-                .clipped()
+                .clipShape(RowShadowClip())
                 .padding(.leading, clip)
         } else {
             row.padding(.leading, clip)
         }
+    }
+}
+
+/// The inner horizontal scroll view can cut off the shadow before the Home
+/// band's clip ever sees it. Extend only the top, inside the heading area.
+/// A large landscape card uses 8.4 pt of its 12 pt inset on focus. Another
+/// 48 pt leaves about 52 pt for the blur above the lifted artwork.
+private struct RowShadowClip: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        let headroom: CGFloat = 48
+        return Path(CGRect(
+            x: rect.minX,
+            y: rect.minY - headroom,
+            width: rect.width,
+            height: rect.height + headroom
+        ))
     }
 }
