@@ -842,6 +842,15 @@ struct HomeView: View {
         // the episode block at a canonical rest, episode overviews
         // keeping both their lines; movie heroes, already clear by
         // ~45 pt, gain the same points.
+        // When Continue Watching leads, give tvOS the same scroll viewport
+        // for the first Down from the carousel as for a later Right in the row.
+        let reserveEntryHeight: Bool
+        if !vm.heroItems.isEmpty, case .media(let first)? = vm.orderedSections().first {
+            reserveEntryHeight = first.type == .continueWatching && !first.items.isEmpty
+        } else {
+            reserveEntryHeight = false
+        }
+
         return ScrollViewReader { proxy in
             GeometryReader { geo in
                 VStack(spacing: 0) {
@@ -877,6 +886,13 @@ struct HomeView: View {
                         .padding(.top, 34)
                         .padding(.bottom, 48)
                     }
+                    // The inner frame sizes the scroll view before focus arrives.
+                    // Keep its top aligned with the visible space under the carousel.
+                    // The existing clip bounds that space as the hero changes size.
+                    .frame(height: reserveEntryHeight ? currentBandHeight : nil)
+                    .frame(minHeight: reserveEntryHeight ? 0 : nil,
+                           maxHeight: reserveEntryHeight ? .infinity : nil,
+                           alignment: .top)
                     .frame(height: focusInRows ? currentBandHeight : nil)
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
