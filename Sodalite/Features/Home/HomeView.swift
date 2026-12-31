@@ -22,24 +22,25 @@ struct HomeView: View {
         )
     }
 
-    /// Which content row holds focus; nil when focus leaves the rows (Up from the top row to the tab bar). Drives auto-scroll-to-top so the tab bar isn't clipped on arrival from below.
+    /// A nil index also occurs between two cards or rows.
     @FocusState private var focusedRowIndex: Int?
 
-    /// Debounce for the focus-left-rows → scroll-to-top, cancelled/respawned on focus change; without it transient nils between row transitions trigger spurious scroll-to-top snaps.
-    @State private var scrollResetTask: Task<Void, Never>?
+    #if os(tvOS)
+    @FocusState private var carouselHasFocus: Bool
+    @Environment(\.homeNavigationHasFocus) private var navigationHasFocus
 
-    /// Fork edit #8 (Run 48): the tvOS band scroll view's one scroll position, in the
-    /// id-capable struct form. The band's own shell-bar driver claims it on the scroll
-    /// view (see `BandDrivesShellBar` at the foot of this file); the row-pin handler
-    /// scrolls it by section id, and the driver answers the shell's Menu
-    /// scroll-to-top through it. Nothing in layout reads it and nothing observes it:
-    /// the only writes are the row-pin's, the Menu answer's, and the system's own
-    /// write-backs — the discipline that keeps it clear of the handler-written
-    /// layout state that ate vertical presses in Runs 30–32. tvOS only in effect;
-    /// declared unconditionally like `focusInRows`.
+    /// Keep the previous presentation through a handoff, a card menu or a cover.
+    /// Only a known destination can switch between the carousel and the row hero.
+    private var confirmedRowFocus: Bool? {
+        if focusedRowIndex != nil { return true }
+        if carouselHasFocus || navigationHasFocus { return false }
+        return nil
+    }
+    #endif
+
+    /// Only the shell's explicit Menu command requests a scroll. Focus movement
+    /// stays with tvOS and no layout or rendering reads the scroll position.
     @State private var bandScrollPosition = ScrollPosition(idType: String.self)
-    /// Set by a card's hold: the focus leaving the top row next is its context menu, not the tab bar.
-    @State private var focusLeavesForMenu = false
 
     /// Same latch for requestContentReload, and for the same reason: without it every reappear would
     /// reload the whole feed on a signal that was already answered.
@@ -89,14 +90,8 @@ struct HomeView: View {
         browseFocusArtwork = artworkURL
     }
 
-    /// Fork edit #8 rework (tvOS one-row band): true while focus sits in the Home rows, so the
-    /// page wears its hero shape — the carousel faded out of the hero zone, the info block
-    /// standing there instead, and only the focused row visible in the band below. Debounced
-    /// on the way out with the same 300 ms hold `FocusHeroInfo` keeps, so a row-to-row hop
-    /// (which passes focus through nil for a beat) never flickers the layout between shapes.
-    /// Only ever driven on tvOS; off tvOS it stays false and every row shows, as always.
+    /// Presentation only. Neither the hero nor the scroll viewport is sized from focus.
     @State private var focusInRows = false
-    @State private var focusInRowsTask: Task<Void, Never>?
 
     /// The tvOS band's height (Run 35): a constant computed in the layout pass
     /// from the card-scale preference alone — the same value for every row, so
@@ -107,8 +102,8 @@ struct HomeView: View {
     /// height, and the probe preference writes forced extra layout passes
     /// mid-gesture — the structural suspect for the vertical jitter that
     /// survived Run 34 (whose glide removal changed nothing, exonerating the
-    /// glide). At the standard card size the band keeps the Run 29 fallback
-    /// height — 580 pt, tall enough for a poster row with its heading and
+    /// glide). At the standard card size the band is now 610 pt (580 through
+    /// Run 66), tall enough for a poster row with its heading and
     /// captions, with air under shorter landscape rows; the hero zone takes
     /// whatever of the screen is left. At larger card scales the band grows
     /// linearly with the cards, clamped at 630 pt (640 in Run 58, 660 in
@@ -120,8 +115,7 @@ struct HomeView: View {
     /// on was the movie block (an episode hero stands ~375 at three
     /// overview lines), and the corrected episode block needed the zone
     /// at 440 for its overview's last line to end clear of the focused
-    /// row's heading. The trim is clamp-side only — the standard scale
-    /// still returns 580 above, untouched — and the clamp's floors
+    /// row's heading. The trim affected only the large scale, and the clamp's floors
     /// survive it: a focused section's slot bottom reaches 621 pt in
     /// band coordinates, 9 pt inside the 630 frame, and the next
     /// section's top (649) now stands below the frame's bottom edge
@@ -133,7 +127,9 @@ struct HomeView: View {
     /// hero mount note in `tvContentView`).
     private var currentBandHeight: CGFloat {
         let scale = dependencies.appearancePreferences.cardScale
-        guard scale > 1 else { return 580 }
+        // Run 67 adds 30 pt to the standard poster and its viewport together.
+        // The 570 pt slot keeps 40 pt of clearance, exactly one inter-row gap.
+        guard scale > 1 else { return 610 }
         return min(580 * scale, 630)
     }
 
@@ -260,7 +256,6 @@ struct HomeView: View {
             .detailCover(item: $heroPlayItem) { item in
                 DetailRouterView(item: item, autoPlay: true, autoPlayFromBeginning: heroPlayFromBeginning)
             }
-            .environment(\.cardMenuWillOpen) { focusLeavesForMenu = true }
             .detailCover(item: $selectedFilter) { filter in
                 FilteredGridView(
                     title: filter.title,
@@ -842,46 +837,31 @@ struct HomeView: View {
         // the episode block at a canonical rest, episode overviews
         // keeping both their lines; movie heroes, already clear by
         // ~45 pt, gain the same points.
-        // When Continue Watching leads, give tvOS the same scroll viewport
-        // for the first Down from the carousel as for a later Right in the row.
-        let reserveEntryHeight: Bool
-        if !vm.heroItems.isEmpty, case .media(let first)? = vm.orderedSections().first {
-            reserveEntryHeight = first.type == .continueWatching && !first.items.isEmpty
-        } else {
-            reserveEntryHeight = false
-        }
+        // Run 67: lay out the full carousel and the browsing viewport once, with
+        // the viewport at the bottom. The carousel and cards travel together
+        // during the reveal, so the dots and first card keep their separation.
+        // The independent info layer stays anchored throughout the crossfade.
+        return GeometryReader { geo in
+            let pageHeight = geo.size.height
+            let showingRows = focusInRows
+            ZStack(alignment: .topLeading) {
+                FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
+                              isActive: showingRows,
+                              rowKey: focusedRowIndex)
+                    .padding(.leading, 48)
+                    .padding(.top, 114)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-        return ScrollViewReader { proxy in
-            GeometryReader { geo in
                 VStack(spacing: 0) {
-                    ZStack {
-                        heroCarousel(vm: vm, isCovered: homeIsHidden || focusInRows)
-                            .opacity(focusInRows ? 0 : 1)
-                            .animation(.easeInOut(duration: 0.35), value: focusInRows)
-                        // The info block's frame is unconditional — it fills the hero
-                        // zone whenever the zone has its row-mode height — and its one
-                        // gate is `focusInRows`, the same state that shapes the band
-                        // (proven on device in Run 26: the band took its hero shape
-                        // while this block, then gated on its own pair of debounced
-                        // states inside the carousel's ZStack, never painted).
-                        FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
-                                      isActive: focusInRows,
-                                      rowKey: focusedRowIndex)
-                            .padding(.leading, 48)
-                            .padding(.top, 114)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    }
-                    .frame(height: focusInRows ? max(0, geo.size.height - currentBandHeight) : nil)
+                    heroCarousel(vm: vm, isCovered: homeIsHidden || showingRows)
+                        .focused($carouselHasFocus)
+                        .opacity(showingRows ? 0 : 1)
+                        .animation(.easeInOut(duration: 0.35), value: showingRows)
 
                     ScrollView(.vertical, showsIndicators: false) {
-                        // Invisible zero-height scroll-to-top anchor for when focus leaves the rows.
-                        Color.clear.frame(height: 0).id("top")
                         LazyVStack(alignment: .leading, spacing: 40) {
                             homeSections(vm: vm, slotted: true)
                         }
-                        // Run 48: the sections are the band position's scroll targets,
-                        // so it can pin the focused row by its id (see the row-pin
-                        // handler below and `bandScrollPosition`).
                         .scrollTargetLayout()
                         // Let the rightmost focused card and its ring draw into
                         // one card gap at either poster size.
@@ -890,14 +870,7 @@ struct HomeView: View {
                         .padding(.top, 34)
                         .padding(.bottom, 48)
                     }
-                    // The inner frame sizes the scroll view before focus arrives.
-                    // Keep its top aligned with the visible space under the carousel.
-                    // The existing clip bounds that space as the hero changes size.
-                    .frame(height: reserveEntryHeight ? currentBandHeight : nil)
-                    .frame(minHeight: reserveEntryHeight ? 0 : nil,
-                           maxHeight: reserveEntryHeight ? .infinity : nil,
-                           alignment: .top)
-                    .frame(height: focusInRows ? currentBandHeight : nil)
+                    .frame(height: currentBandHeight)
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
                     .scrollClipDisabled()
@@ -926,42 +899,18 @@ struct HomeView: View {
                     // and in `BandBottomFade`). The bottom fade
                     // stays each section's own, exactly as Run 56
                     // left it.
-                    // tvOS only: the move it answers is the focus engine handing Up to the tab bar. On the Mac
-                    // the hero rebuilds its buttons on every page, focus left the first row each time, and
-                    // the page jumped back to the top while someone was scrolling it.
-                    .onChange(of: focusedRowIndex) { oldValue, newValue in
-                        // Scroll to top only on a real top-row → tab-bar arrival, gated two ways:
-                        // 1. oldValue == 0: the focus engine routes Up to the tab bar only from the top row; a row-N→nil (N>0) is a transient while focus passes between rows, not a tab-bar arrival.
-                        // 2. 200ms debounce: even a legit row-0→tab-bar transition (and a down-scroll past row 0) passes through nil for a beat; 200ms outlasts those transients but still feels immediate.
-                        scrollResetTask?.cancel()
-                        // 3. A card's context menu takes focus off the row the same way; scrolling then
-                        //    slid the page down under the lifted card, which read as the card jumping up.
-                        if focusLeavesForMenu {
-                            focusLeavesForMenu = false
-                            if newValue == nil { return }
-                        }
-                        guard newValue == nil, oldValue == 0 else { return }
-                        scrollResetTask = Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(200))
-                            guard !Task.isCancelled else { return }
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                proxy.scrollTo("top", anchor: .top)
-                            }
-                        }
-                    }
                 }
-                .animation(.easeInOut(duration: 0.35), value: focusInRows)
-                .onChange(of: focusedRowIndex) { _, newValue in
-                    focusInRowsTask?.cancel()
-                    if newValue != nil {
-                        focusInRows = true
-                    } else {
-                        focusInRowsTask = Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(300))
-                            guard !Task.isCancelled else { return }
-                            focusInRows = false
-                        }
-                    }
+                .fixedSize(horizontal: false, vertical: true)
+                .visualEffect { content, stack in
+                    // Reveal the banner at its actual height. This measures only
+                    // the two fixed views, never a row or a scroll offset.
+                    content.offset(y: showingRows ? 0 : max(0, stack.size.height - pageHeight))
+                }
+                .frame(height: pageHeight, alignment: .bottom)
+                .animation(.easeInOut(duration: 0.35), value: showingRows)
+                .onChange(of: confirmedRowFocus, initial: true) { _, destination in
+                    guard let destination, destination != focusInRows else { return }
+                    focusInRows = destination
                 }
                 .onChange(of: focusedRowIndex) { _, newValue in
                     // Fork edit #8: a non-title row (genres, streaming providers,
@@ -1021,7 +970,7 @@ struct HomeView: View {
     // The global scale also controls the hero text and the landscape rows.
     private var bandPosterSize: CGSize {
         let scale = dependencies.appearancePreferences.cardScale
-        guard scale > 1 else { return CGSize(width: 240, height: 360) }
+        guard scale > 1 else { return CGSize(width: 260, height: 390) }
         let base = LayoutMetrics.tv.posterSize
         return CGSize(width: base.width * scale, height: base.height * scale)
     }

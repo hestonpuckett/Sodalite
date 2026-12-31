@@ -178,6 +178,7 @@ struct SidebarShell<Content: View>: View {
                 .environment(\.shellPaysLeadingInset, true)
                 .environment(\.shellLeadingSlot, isFullBleed ? slotWidth : 0)
                 .environment(\.shellPageIsShown, isShown)
+                .environment(\.homeNavigationHasFocus, tab == .home && isSelected && focusIsInRail)
                 .focusSectionCompat()
                 .onPreferenceChange(ShellChromeHiddenKey.self) { hidden in
                     chromeHidden[tab] = hidden

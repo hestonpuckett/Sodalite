@@ -116,6 +116,7 @@ struct TopBarShell<Content: View>: View {
             .environment(\.shellBarScrollToTop, scrollToTopRequests[tab] ?? 0)
             .environment(\.shellPageFocusRequest, pageFocusRequests[tab] ?? 0)
             .environment(\.shellPageIsShown, isShown)
+            .environment(\.homeNavigationHasFocus, tab == .home && isSelected && focusIsInBar)
             .onPreferenceChange(ShellChromeHiddenKey.self) { hidden in
                 chromeHidden[tab] = hidden
             }
@@ -223,6 +224,8 @@ struct ShellBarScroll: Equatable {
 }
 
 extension EnvironmentValues {
+    /// Lets Home distinguish a move into navigation from a gap between focused rows.
+    @Entry var homeNavigationHasFocus = false
     @Entry var shellBarScroll: ShellBarScroll?
     /// Changes when the top bar asks the page under it to scroll back to its top.
     @Entry var shellBarScrollToTop = 0
