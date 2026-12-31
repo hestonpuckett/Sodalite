@@ -841,16 +841,35 @@ struct HomeView: View {
         // the viewport at the bottom. The carousel and cards travel together
         // during the reveal, so the dots and first card keep their separation.
         // The independent info layer stays anchored throughout the crossfade.
+        let bandHeight = currentBandHeight
+        let firstRowInset: CGFloat = 34
+        let previewTravel: CGFloat
+        if !vm.heroItems.isEmpty, vm.unreachableServerNames.isEmpty,
+           case .media(let first)? = vm.orderedSections().first,
+           first.type == .continueWatching, !first.items.isEmpty,
+           let rowHeight = bandSectionHeight(0, vm: vm) {
+            // Let tvOS see the entire first focus target before Down, including
+            // both caption lines. Move the dots and preview as one. The row
+            // budget includes 8 pt more than the landscape row actually uses.
+            previewTravel = max(0, bandHeight - firstRowInset - rowHeight)
+        } else {
+            previewTravel = .infinity
+        }
+
         return GeometryReader { geo in
             let pageHeight = geo.size.height
+            // The bar's lower edge is measured from the screen. The page
+            // already starts below the shell inset (157 pt with the top bar).
+            // Convert once here, outside both scroll views.
+            let heroTop = TopBarMetrics.barTop + TopBarMetrics.barHeight - geo.frame(in: .global).minY
             let showingRows = focusInRows
             ZStack(alignment: .topLeading) {
                 FocusHeroInfo(item: browseFocusItem, catalog: browseFocusCatalog,
                               isActive: showingRows,
                               rowKey: focusedRowIndex)
                     .padding(.leading, 48)
-                    .padding(.top, 114)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .offset(y: heroTop)
 
                 VStack(spacing: 0) {
                     heroCarousel(vm: vm, isCovered: homeIsHidden || showingRows)
@@ -867,10 +886,10 @@ struct HomeView: View {
                         // one card gap at either poster size.
                         .environment(\.rowTrailingFocusRoom, LayoutMetrics.tv.itemSpacing)
                         .environment(\.homePosterSize, bandPosterSize)
-                        .padding(.top, 34)
+                        .padding(.top, firstRowInset)
                         .padding(.bottom, 48)
                     }
-                    .frame(height: currentBandHeight)
+                    .frame(height: bandHeight)
                     .bandDrivesShellBar(position: $bandScrollPosition)
                     .scrollsUnderShellChrome()
                     .scrollClipDisabled()
@@ -902,9 +921,8 @@ struct HomeView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .visualEffect { content, stack in
-                    // Reveal the banner at its actual height. This measures only
-                    // the two fixed views, never a row or a scroll offset.
-                    content.offset(y: showingRows ? 0 : max(0, stack.size.height - pageHeight))
+                    let travel = min(previewTravel, max(0, stack.size.height - pageHeight))
+                    return content.offset(y: showingRows ? 0 : travel)
                 }
                 .frame(height: pageHeight, alignment: .bottom)
                 .animation(.easeInOut(duration: 0.35), value: showingRows)
